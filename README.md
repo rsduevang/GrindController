@@ -10,6 +10,18 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 [Split PETG enclosure](hardware/rocky-sd/) · [Wiring diagrams and pin map](hardware/rocky-sd/wiring/) · [Scale electronics](hardware/rocky-sd/wiring/scales.svg) · [Grinder interface concept](hardware/rocky-sd/wiring/grinder.svg)
 
+## Wiring diagrams
+
+### ESP32-S3, dual scales and controls
+
+[![Scale and control wiring](hardware/rocky-sd/wiring/scales.png)](hardware/rocky-sd/wiring/scales.png)
+
+### Rocky SD factory button and relay
+
+**Concept for review only.** The motor interface still needs independent shutdown and restart protection. See the [design notes](hardware/rocky-sd/wiring/).
+
+[![Factory switch and relay concept](hardware/rocky-sd/wiring/grinder.png)](hardware/rocky-sd/wiring/grinder.png)
+
 ## Manual grinding
 
 The Rocky SD’s original grind button must work with the scale assembly fitted or removed, even if the controller is unplugged, powered off, starting up or unable to read a scale. No menu selection or software permission is required for manual grinding. Keep the button directly accessible with the grounds cup in place.

@@ -4,7 +4,7 @@
 
 Proposed connections for the ESP32-S3 N16R8. Verify the actual board labels and electrical ratings before powering up. This pin assignment is for the planned firmware. The current language module does not configure any GPIO.
 
-![Scale and control wiring](scales.svg)
+![Scale and control wiring](scales.png)
 
 | ESP32-S3 | Direction at ESP | Destination |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Proposed connections for the ESP32-S3 N16R8. Verify the actual board labels and 
 
 ## Grinder interface · review only
 
-![Grind request, original button and relay contact](grinder.svg)
+![Grind request, original button and relay contact](grinder.png)
 
 The factory diagram shows IG (main switch), PS (grinding button) and MT (motor). K1 is a proposed addition. The dashed enclosure in the original schematic identifies PS, not an isolated logic input. Treat the button wiring as mains. Never connect either button terminal to the ESP32, J1, J2 or logic ground. Keep the relay and all mains wiring outside the PETG scale housings.
 
