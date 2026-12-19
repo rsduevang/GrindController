@@ -8,6 +8,16 @@
 
 Use the split assembly as shown, with coffee on the left and water on the right. Keep water_side = 1. See the [wireless schematic](wiring/) for the two independently USB-powered modules. The single-piece Duo is an alternate prototype.
 
+## Front cover interior
+
+[![Proposed combined OLED and encoder board mounted behind the lid](cover-inside.jpg)](cover-inside.jpg)
+
+The display and knob face outward. This view shows the back of a proposed board. The connector, mounting posts and screw locations are illustrative. Verify the PCB dimensions and clearances before printing mounts.
+
+[![Underside of the current printed cover without electronics](cover-bare.jpg)](cover-bare.jpg)
+
+The current cover.stl has a window, shaft opening and four outer case holes. It has no internal PCB posts.
+
 ## Layout
 
 - The grounds module sits where the removable tray was. Its 120 × 120 mm base bolts to a 120 × 68 mm front console. The detachable rear rail adds 7 mm. Set the coffee platform centre under the chute before fixing the rail depth.
