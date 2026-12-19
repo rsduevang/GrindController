@@ -2,7 +2,7 @@
 
 An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio Rocky SD doserless grinder**. Weigh the water or the beans first. The display calculates the other quantity from your recipe.
 
-**Project status — planning.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. There is no flashable firmware, verified enclosure or approved motor interface yet.
+**Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. There is no flashable firmware, verified enclosure or approved motor interface yet.
 
 ## How a brew works
 
@@ -44,14 +44,35 @@ The proposed base supports the grinder on a rigid frame. A separate weighing pla
 
 Start with a full-size cardboard mock-up and the grinder unplugged. Check cup removal, tray access, hopper clearance and cable routing. If the water vessel cannot sit freely on the platform, evaluate a removable or second scale before finalizing the enclosure.
 
+## Language / Sprog
+
+The [language module](include/Language.h) supports **Dansk** and **English**. On first boot the planned menu offers both, with Dansk highlighted. To change it later, open **Indstillinger → Sprog** or **Settings → Language**. Turn to preview, press to save or go back to cancel. A dose of 37.2 g appears as **37,2 g** in Danish. The recipe stays unchanged.
+
+[Issue #14](https://github.com/rsduevang/GrindController/issues/14) tracks physical encoder, font and ESP32 storage integration. Run the host test with a simulated preferences store from the repository root.
+
+```sh
+g++ -std=c++11 -Wall -Wextra -Werror tests/language.cpp -o /tmp/grind-language-test && /tmp/grind-language-test
+```
+
 ## Prototype hardware
 
-| Part | Purpose |
-| --- | --- |
-| ESP32-S3 development board | Run the recipe calculator, menu and dosing controls offline |
-| Display and EC11 push encoder | Show both quantities, change the recipe and confirm each step |
-| Load cell and HX711 | Weigh the vessel and contents. Choose capacity after measuring the heaviest filled vessel |
-| LED with series resistor | Represent the motor command during bench tests |
+One-shop bench build from [Ardustore](https://ardustore.dk/). Indicative prices in DKK including VAT, excluding delivery. Check current prices, connector variants and dimensions before ordering.
+
+| Qty | Part | DKK |
+| ---: | --- | ---: |
+| 1 | [ESP32-S3 N16R8, 3810](https://ardustore.dk/produkt/esp32-s3-n16r8-wifi-bluetooth-ble-5-0-rgb-udviklingsboard) with RGB LED for simulated runs | 95 |
+| 1 | [1.3″ 128 × 64 OLED with EC11 push encoder, 6081](https://ardustore.dk/produkt/display-oled-ec11-rotary-ecoder-module) | 95 |
+| 1 | [HX711 amplifier, 3291](https://ardustore.dk/produkt/hx711-vaegtsensor-vejecelle-module) | 25 |
+| 1 | [YZC-133 10 kg load cell](https://ardustore.dk/produkt-kategori/arduino-esp32-store/arduino-pi-moduler/sensor-moduler/vaegt-vejeceller) for evaluation | 50 |
+| 1 pack | [Dupont jumpers](https://ardustore.dk/produkt/dupont-breadboard-kabel), female to female for male headers | ~23 |
+| 1 | [USB-A to USB-C data cable, 5622](https://ardustore.dk/produkt/usb-a-usb-c-datakabel-30cm) for computer power and programming | 15 |
+| | **Estimated electronics total** | **303** |
+
+The integrated monochrome panel saves space. The listing says SSD1106 while its sample uses SH1106. Verify the driver, dimensions and Danish glyphs before making the front panel. Check header fit and provide a shared 3.3 V and ground connection. Soldering or extra headers may be needed.
+
+Only the tray and vessel should load the sensor. Test repeatability with known masses near 30 g and with a full vessel. If small doses are unreliable, evaluate a lower-capacity cell sized for the heaviest loaded tray. The 10 kg rating alone says nothing about dosing accuracy.
+
+Allow separately for a rigid base, removable tray, spacers, fasteners, non-slip feet, reference weights and soldering supplies. Final power and motor hardware depend on [the integration review](https://github.com/rsduevang/GrindController/issues/10).
 
 **Weight dosing** uses the net weight of grounds in the cup. Test early shutoff to account for coffee still falling after the motor stops. **Timed dosing** uses a measured grind rate at the chosen setting or a directly selected duration. Recalibrate when beans or grind settings change. A scale fault must stop weight dosing without switching to timed operation.
 
