@@ -1,7 +1,7 @@
 // GrindController | Rocky SD low-profile fit prototype, mm
 // +Y points to grinder. Set part, render F6, export STL.
 // Only assembly includes dummy sensors, screen and knob.
-part="assembly"; // [assembly,coffee_base,water_base,coffee_plate,water_plate,console,cover,dock,spacer]
+part="assembly"; // [assembly,coffee_base,water_base,coffee_plate,water_plate,console,cover,dock,spacer,usb_check,water_open]
 water_side=1; // [1:Right,-1:Left]
 coffee=120;
 water=150;
@@ -47,7 +47,42 @@ module cable(y){holeY(0,y-6,10,8,12);}
 module cell_holes(side,d,h){
  for(x=[hole_inner,hole_outer]) translate([side*x,0,-1]) cylinder(d=d,h=h+2);
 }
+// Water module: USB points to +Y. No connection to the left console.
+c3_width=18;
+c3_length=22.52;
+c3_x=water/2-29;
+c3_rear=water/2-wall-0.6;
+usb_width=16;
+usb_height=10;
+usb_z=10;
+seat_h=3;
+tape=1; // allowance for insulating mounting tape
+board_gap=0.5;
+hx_width=26; // provisional flat mounting area, measure your board
+hx_length=40;
+hx_x=-43;
+hx_y=40;
+assert(usb_z-usb_height/2>floor_t && usb_z+usb_height/2<rim-1.6);
+assert(c3_rear-c3_length>bar_w/2+12 && hx_y-hx_length/2>bar_w/2+5);
+assert(c3_x+max(c3_width/2+board_gap+2,usb_width/2)<water/2-8);
+assert(abs(hx_x)+hx_width/2<water/2-wall && hx_y+hx_length/2<water/2-wall);
+module radio_seats(){
+ // Insulating tape fixes the board. Side guides, open antenna end.
+ translate([c3_x,c3_rear-c3_length/2,floor_t-0.1]){
+  translate([0,2,0]) pad(c3_width-3,c3_length-6,seat_h+0.1,1);
+  for(i=[-1,1]) translate([i*(c3_width/2+board_gap+1),1,0])
+    pad(2,c3_length-7,seat_h+tape+1.1,0.5);
+ }
+ translate([hx_x,hx_y,floor_t-0.1]) pad(hx_width,hx_length,seat_h+0.1,2);
+}
+module electronics_preview(){
+ color("#05746b") translate([c3_x,c3_rear-c3_length/2,floor_t+seat_h+tape]) pad(c3_width,c3_length,1.6,0.8);
+ color("silver") translate([c3_x,c3_rear-2,floor_t+seat_h+tape+1.6]) pad(9,7,3.2,0.6);
+ color("#16477c") translate([hx_x,hx_y,floor_t+seat_h+tape]) pad(hx_width,hx_length,1.6,1);
+}
 module base(s,isCoffee){
+ union(){
+
  difference(){
   pad(s,s,rim-1.6,8);
   translate([0,0,floor_t]) pad(s-2*wall,s-2*wall,rim,8-wall);
@@ -55,8 +90,10 @@ module base(s,isCoffee){
   if(isCoffee){
    fasteners(s/2);fasteners(-s/2);cable(-s/2);
   }else{
-   translate([-water_side*s/2,0,10]) rotate([0,90,0]) cylinder(d=8,h=12,center=true);
+   translate([c3_x,s/2,usb_z]) cube([usb_width,wall*2+2,usb_height],center=true);
   }
+ }
+ if(!isCoffee) radio_seats();
  }
 }
 module tray(s){
@@ -77,7 +114,8 @@ module scale(s,c){
  color("#273947") base(s,c);
  color("silver") translate([0,0,floor_t+gap]) cube_dummy();
  for(i=[-1,1]) color("grey") translate([i*(hole_inner+hole_outer)/2,0,i<0?floor_t:rim-gap]) shim(i<0?fixed_clearance:moving_clearance);
- color(c?"#c5ced1":"#879fa8") translate([0,0,rim]) tray(s);
+ if(!c) electronics_preview();
+ if(c || part!="water_open") color(c?"#c5ced1":"#879fa8") translate([0,0,rim]) tray(s);
 }
 module cube_dummy(){translate([-bar_length/2,-bar_w/2,0]) cube([bar_length,bar_w,bar_h]);}
 module posts(){
@@ -94,9 +132,9 @@ module console(){
   }
   posts() translate([0,0,5]) cylinder(d=2.5,h=top);
   fasteners(pod/2); cable(pod/2);
-  // Water sensor on selected side, USB cable on opposite side
-  for(side=[-1,1]) translate([side*water_side*coffee/2,0,10])
-   rotate([0,90,0]) cylinder(d=side==1?8:14,h=12,center=true);
+  // Left USB opening only. The radio replaces the right-side J1 cable.
+  translate([-coffee/2,0,10])
+   rotate([0,90,0]) cylinder(d=14,h=12,center=true);
  }
 }
 module cover(){
@@ -138,3 +176,10 @@ if(part=="console") console();
 if(part=="cover") cover();
 if(part=="dock") rotate([90,0,0]) dock();
 if(part=="spacer") shim(max(fixed_clearance,moving_clearance));
+
+if(part=="water_open") scale(water,false);
+if(part=="usb_check") intersection(){
+ base(water,false);
+ translate([c3_x-c3_width/2-6,c3_rear-c3_length-5,-1])
+  cube([c3_width+12,c3_length+wall+8,rim+2]);
+}

@@ -6,14 +6,26 @@
 
 ## Preferred layout
 
-Use the split assembly as shown, with coffee on the left and water on the right. Keep water_side = 1. See the [wiring sheets](wiring/) for the four-wire water cable. The single-piece Duo is an alternate prototype.
+Use the split assembly as shown, with coffee on the left and water on the right. Keep water_side = 1. See the [wireless schematic](wiring/) for the two independently USB-powered modules. The single-piece Duo is an alternate prototype.
 
 ## Layout
 
 - The grounds module sits where the removable tray was. Its 120 × 120 mm base bolts to a 120 × 68 mm front console. The detachable rear rail adds 7 mm. Set the coffee platform centre under the chute before fixing the rail depth.
-- Water gets a separate 150 × 150 mm platform, movable to either side. Use water_side = -1 to mirror the cable exits. Mount HX711 B on the stationary part of the water scale. Route a slack four-core digital cable around the outside. Leave room for bends. The illustrated 12 mm gap is adjustable.
+- The 150 × 150 mm water housing has a rear USB-C opening. The C3 reads the water HX711 locally. The console keeps its left USB opening. The old water cable ports are removed. The illustrated 12 mm gap is optional.
 - Both platforms are 24.7 mm above their undersides before screw heads and pads. Allow another 3–5 mm for feet that clear the underside fasteners. Align the rear pins only after including these pads. The counter carries all loads.
 - Plan for two bar cells and two HX711 boards, one per scale. The compartment is for low voltage only. ESP32, PCB mounts, display cutout, knob and cable retention need actual dimensions. Keep water away from openings. No spill seal is provided. Render text, screen and knob are illustrative.
+
+## Water module • print the USB test first
+
+![Water housing with weighing plate removed and simplified board outlines](water-open.jpg)
+
+[Print kit](Rocky-fit.zip) · [USB test STL](usb_check.stl) · [Parametric model](Rocky.scad)
+
+- Print usb_check.stl at 100% in PETG, floor down. It reproduces the rear wall, 16 × 10 mm cable opening and C3 seat. Check the actual plug body, insertion depth, solder joints and board before printing the base.
+- The [supplier drawing](https://ardustore.dk/wp-content/uploads/2026/04/ESP32-C3-Super-Mini-Plus-RGB-BLE5-Udviklingsboard-Datasheet.pdf#page=3) gives 22.52 × 18 mm. Check the Plus revision. Set c3_width, c3_length, board_gap, c3_rear, usb_z and the opening size to suit the actual board. The nominal port centre is 10 mm above the outside bottom, 46 mm right of centre.
+- Place the C3 on the rear right ledge, USB facing out. Allow 1 mm of insulating mounting tape on the 3 mm raised pads. The rear left pad reserves 26 × 40 mm for the HX711. Confirm dimensions and fix both boards securely before inserting cables. Fit low-profile wiring without upright headers. The nominal gap above a 1.6 mm PCB is 13.1 mm before deflection. Leave additional clearance for moving parts.
+- Keep the antenna away from metal, the load cell and wiring. Use a nonmetallic water plate and test reception with the filled vessel. Keep bridge leads slack. The rear opening is not splash-proof. Remove the vessel to fill it.
+- In OpenSCAD select water_open to preview placement without the plate. Board shapes and USB plug are illustrative. No radio firmware is bundled. The previous wired version is in Git history.
 
 ## Measure before printing
 
@@ -25,6 +37,6 @@ Use the split assembly as shown, with coffee on the left and water on the right.
 
 ## Printing and checking
 
-In OpenSCAD select a part, render with F6 and export STL. The ZIP contains eight default STL designs in mm. Print four spacers total and one of every other part. Never print the assembly preview. Start with PETG, 0.2 mm layers and four walls. Check horizontal cable openings for bridging. Use a rigid, flat plate if a printed platform flexes.
+In OpenSCAD select a part, render with F6 and export STL. The ZIP contains nine STL designs including the USB test piece in mm. Print four spacers total and one of every other assembly part. Never print the assembly preview. Start with PETG, 0.2 mm layers and four walls. Check horizontal cable openings for bridging. Use a rigid, flat plate if a printed platform flexes.
 
 One spacer goes under the fixed left end of each bar and one above the right end. Use the cell maker's mounting orientation and screw depth. Check the unloaded and loaded gap all around the platform. No screw, wire, tray edge or cup may touch a fixed part. Test zero return and repeatability with known masses on each platform, then load one while observing the other. Keep the motor disconnected during bench development.

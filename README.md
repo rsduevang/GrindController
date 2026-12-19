@@ -12,7 +12,11 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 ## Wiring diagrams
 
-### ESP32-S3, dual scales and controls
+### Wireless water scale
+
+The left ESP32-S3 reads coffee and controls the interface. The right ESP32-C3 reads water and needs only its own USB-C power lead. The planned ESP-NOW link needs no router or cable between scales. [Firmware and pairing tests](https://github.com/rsduevang/GrindController/issues/15) are pending.
+
+[Print kit](hardware/rocky-sd/Rocky-fit.zip) · [USB-C test piece](hardware/rocky-sd/usb_check.stl) · [Water housing interior](hardware/rocky-sd/water-open.jpg)
 
 [![Scale and control wiring](hardware/rocky-sd/wiring/scales.png)](hardware/rocky-sd/wiring/scales.png)
 
@@ -86,13 +90,14 @@ One-shop bench build from [Ardustore](https://ardustore.dk/). Indicative prices 
 | ---: | --- | ---: |
 | 1 | [ESP32-S3 N16R8, 3810](https://ardustore.dk/produkt/esp32-s3-n16r8-wifi-bluetooth-ble-5-0-rgb-udviklingsboard) with RGB LED for simulated runs | 95 |
 | 1 | [1.3″ 128 × 64 OLED with EC11 push encoder, 6081](https://ardustore.dk/produkt/display-oled-ec11-rotary-ecoder-module) | 95 |
+| 1 | [ESP32-C3 Super Mini Plus](https://ardustore.dk/produkt/esp32-c3-super-mini-plus-rgb-ble5-udviklingsboard) for the right scale | 85 |
 | 2 | [HX711 amplifier, 3291](https://ardustore.dk/produkt/hx711-vaegtsensor-vejecelle-module) | 50 |
 | 2 | [YZC-133 10 kg load cell](https://ardustore.dk/produkt-kategori/arduino-esp32-store/arduino-pi-moduler/sensor-moduler/vaegt-vejeceller) for evaluation | 100 |
 | 1 pack | [Dupont jumpers](https://ardustore.dk/produkt/dupont-breadboard-kabel), female to female for male headers | ~23 |
-| 1 | [USB-A to USB-C data cable, 5622](https://ardustore.dk/produkt/usb-a-usb-c-datakabel-30cm) for computer power and programming | 15 |
-| | **Estimated electronics total** | **378** |
+| 2 | [USB-A to USB-C data cable, 5622](https://ardustore.dk/produkt/usb-a-usb-c-datakabel-30cm) for separate USB power and programming | 30 |
+| | **Estimated electronics total** | **478** |
 
-The subtotal uses the original price estimates and excludes cables between housings, connectors and the motor interface.
+The subtotal uses the original price estimates and excludes USB power adapters, mounting materials and the motor interface.
 
 The integrated monochrome panel saves space. The listing says SSD1106 while its sample uses SH1106. Verify the driver, dimensions and Danish glyphs before making the front panel. Check header fit and provide a shared 3.3 V and ground connection. Soldering or extra headers may be needed.
 
