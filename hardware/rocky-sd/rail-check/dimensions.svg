@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="660" viewBox="0 0 1200 660">
+<title>Rocky tray V2 measured outline and underside</title>
+<rect width="1200" height="660" fill="#f4f7fa"/>
+<g font-family="DejaVu Sans,sans-serif" fill="#143045">
+<text x="44" y="52" font-size="29" font-weight="bold">Rocky tray V2   /   Mounting geometry</text>
+<text x="44" y="88" font-size="19">Dimensions in mm • STL units assumed • Grinder side at top of plan</text>
+<g fill="#007869" font-size="19" font-weight="bold">
+<text x="44" y="144">01    PLAN VIEW</text><text x="552" y="144">02    UNDERSIDE SECTION</text></g>
+<path d="M75 232 H198 V196 H438 V542.5 Q438 548.5 432 548.5 H81 Q75 548.5 75 542.5Z" fill="#d9e8ef" stroke="#143045" stroke-width="3"/>
+<path d="M75 232 V196 H198" fill="none" stroke="#b84820" stroke-width="3" stroke-dasharray="6 4"/>
+<g font-size="19"><text x="79" y="185" fill="#b84820">41 × 12</text>
+<text x="230" y="220">Rear edge</text>
+<text x="257" y="389" text-anchor="middle" font-weight="bold">121 × 117.5</text>
+<text x="257" y="421" text-anchor="middle">Overall height 30</text>
+<text x="257" y="586" text-anchor="middle">Front</text></g>
+<path d="M552 245 H1157 V345 H1139.5 V342.5 L1144.5 337.5 H1147 V255 H562 V337.5 H564.5 L569.5 342.5 V345 H552 Z" fill="#143045"/>
+<g fill="none" stroke="#007869" stroke-width="2">
+<path d="M562 290 H1147 M562 282v16 M1147 282v16 M569.5 350V377 M1139.5 350V377 M569.5 368 H1139.5"/>
+</g>
+<g text-anchor="middle" font-size="20">
+<text x="855" y="218">Section at Y = 50 • bowl omitted</text>
+<rect x="751" y="273" width="208" height="35" fill="#f4f7fa"/>
+<text x="855" y="298" fill="#007869" font-weight="bold">117 inside</text>
+<text x="855" y="396" fill="#007869" font-weight="bold">114 between lips</text></g>
+<g font-size="19"><text x="552" y="464">Each lip projects 1.5 inward from the wall.</text>
+<text x="552" y="501">Clear height above the lip is 16.5.</text>
+<text x="552" y="555" font-weight="bold" fill="#b84820">No rear mounting pins in this mesh.</text>
+<text x="552" y="590">The left step does not establish button clearance.</text></g>
+</g></svg>
