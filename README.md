@@ -4,9 +4,15 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 **Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. There is no flashable firmware, verified enclosure or approved motor interface yet.
 
+## Split enclosure and wiring
+
+![Coffee scale on the left and separate water scale on the right](hardware/rocky-sd/Rocky.jpg)
+
+[Split PETG enclosure](hardware/rocky-sd/) · [Wiring diagrams and pin map](hardware/rocky-sd/wiring/) · [Scale electronics](hardware/rocky-sd/wiring/scales.svg) · [Grinder interface concept](hardware/rocky-sd/wiring/grinder.svg)
+
 ## How a brew works
 
-Choose a recipe with the push encoder. The proposed default is **60 g of dry coffee per litre of brew water**. The first prototype uses one scale and asks which ingredient you are weighing. Weight alone cannot tell beans from water.
+Choose a recipe with the push encoder. The proposed default is **60 g of dry coffee per litre of brew water**. The split prototype weighs coffee on the left and water on the right. Tare each platform independently.
 
 | Start with | What you weigh | What the display shows |
 | --- | ---: | ---: |
@@ -16,14 +22,14 @@ Choose a recipe with the push encoder. The proposed default is **60 g of dry cof
 
 ### Water first
 
-1. Tare the empty water vessel. Add water away from the grinder and return the vessel to the scale.
+1. Tare the empty water vessel on the right. Add water away from the grinder and return the vessel to the scale.
 2. Confirm the stable reading to save the coffee target.
-3. Swap in the grounds cup and tare it. The saved target stays on screen.
+3. Tare the grounds cup on the left. The saved target stays on screen.
 4. Press again to start dosing from the hopper. Press once during a run to stop.
 
 ### Beans first
 
-1. Tare a dry cup and add beans. The display updates the amount of water as you weigh.
+1. On the left, tare a dry cup and add beans. The display updates the amount of water as you weigh.
 2. Confirm the reading. Transfer the measured beans to the empty hopper.
 3. Use the saved water target to weigh the brew water. Grind the pre-weighed batch separately. Some grounds may stay in the grinder, so the controller should never keep running to recover a missing fraction of a gram.
 
@@ -40,9 +46,9 @@ Keep full precision until display. Changing the recipe to 65 g/L makes the same 
 
 [Rancilio’s Home Line catalogue, p. 18](https://www.ranciliogroup.com/app/uploads/2019/09/2022_Rancilio_Homeline_Catalogue_ENG.pdf#page=10) lists **120 × 250 × 350 mm** (width × depth × height) and **7 kg** for the Rocky SD. These are overall dimensions. The foot positions and usable space below the chute must be measured on the actual grinder.
 
-The proposed base supports the grinder on a rigid frame. A separate weighing platform under the chute carries only the cup and its contents. The cup must clear the fork and chute, even when full. Keep the display visible and the encoder accessible from the front.
+The grinder stays on its own feet. The left housing replaces its tray and rests on the counter. A separate weighing platform under the chute carries only the cup and its contents. The cup must clear the fork and chute, even when full. Keep the display visible and the encoder accessible from the front.
 
-Start with a full-size cardboard mock-up and the grinder unplugged. Check cup removal, tray access, hopper clearance and cable routing. If the water vessel cannot sit freely on the platform, evaluate a removable or second scale before finalizing the enclosure.
+Start with a full-size cardboard mock-up and the grinder unplugged. Check cup removal, tray access, hopper clearance and cable routing. Check that the water vessel sits freely on the separate right platform.
 
 ## Language / Sprog
 
@@ -62,11 +68,13 @@ One-shop bench build from [Ardustore](https://ardustore.dk/). Indicative prices 
 | ---: | --- | ---: |
 | 1 | [ESP32-S3 N16R8, 3810](https://ardustore.dk/produkt/esp32-s3-n16r8-wifi-bluetooth-ble-5-0-rgb-udviklingsboard) with RGB LED for simulated runs | 95 |
 | 1 | [1.3″ 128 × 64 OLED with EC11 push encoder, 6081](https://ardustore.dk/produkt/display-oled-ec11-rotary-ecoder-module) | 95 |
-| 1 | [HX711 amplifier, 3291](https://ardustore.dk/produkt/hx711-vaegtsensor-vejecelle-module) | 25 |
-| 1 | [YZC-133 10 kg load cell](https://ardustore.dk/produkt-kategori/arduino-esp32-store/arduino-pi-moduler/sensor-moduler/vaegt-vejeceller) for evaluation | 50 |
+| 2 | [HX711 amplifier, 3291](https://ardustore.dk/produkt/hx711-vaegtsensor-vejecelle-module) | 50 |
+| 2 | [YZC-133 10 kg load cell](https://ardustore.dk/produkt-kategori/arduino-esp32-store/arduino-pi-moduler/sensor-moduler/vaegt-vejeceller) for evaluation | 100 |
 | 1 pack | [Dupont jumpers](https://ardustore.dk/produkt/dupont-breadboard-kabel), female to female for male headers | ~23 |
 | 1 | [USB-A to USB-C data cable, 5622](https://ardustore.dk/produkt/usb-a-usb-c-datakabel-30cm) for computer power and programming | 15 |
-| | **Estimated electronics total** | **303** |
+| | **Estimated electronics total** | **378** |
+
+The subtotal uses the original price estimates and excludes cables between housings, connectors and the motor interface.
 
 The integrated monochrome panel saves space. The listing says SSD1106 while its sample uses SH1106. Verify the driver, dimensions and Danish glyphs before making the front panel. Check header fit and provide a shared 3.3 V and ground connection. Soldering or extra headers may be needed.
 

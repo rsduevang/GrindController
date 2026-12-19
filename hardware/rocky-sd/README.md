@@ -4,10 +4,14 @@
 
 ![Concept render with illustrative labels, OLED and knob](Rocky.jpg)
 
+## Preferred layout
+
+Use the split assembly as shown, with coffee on the left and water on the right. Keep water_side = 1. See the [wiring sheets](wiring/) for the four-wire water cable. The single-piece Duo is an alternate prototype.
+
 ## Layout
 
 - The grounds module sits where the removable tray was. Its 120 × 120 mm base bolts to a 120 × 68 mm front console. The detachable rear rail adds 7 mm. Set the coffee platform centre under the chute before fixing the rail depth.
-- Water gets a separate 150 × 150 mm platform, movable to either side. Use water_side = -1 to mirror the cable exits. Route a slack sensor cable around the outside. Leave room for bends. The illustrated 12 mm gap is adjustable.
+- Water gets a separate 150 × 150 mm platform, movable to either side. Use water_side = -1 to mirror the cable exits. Mount HX711 B on the stationary part of the water scale. Route a slack four-core digital cable around the outside. Leave room for bends. The illustrated 12 mm gap is adjustable.
 - Both platforms are 24.7 mm above their undersides before screw heads and pads. Allow another 3–5 mm for feet that clear the underside fasteners. Align the rear pins only after including these pads. The counter carries all loads.
 - Plan for two bar cells and two HX711 boards, one per scale. The compartment is for low voltage only. ESP32, PCB mounts, display cutout, knob and cable retention need actual dimensions. Keep water away from openings. No spill seal is provided. Render text, screen and knob are illustrative.
 
