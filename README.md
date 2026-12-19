@@ -10,6 +10,12 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 [Split PETG enclosure](hardware/rocky-sd/) · [Wiring diagrams and pin map](hardware/rocky-sd/wiring/) · [Scale electronics](hardware/rocky-sd/wiring/scales.svg) · [Grinder interface concept](hardware/rocky-sd/wiring/grinder.svg)
 
+## Manual grinding
+
+The Rocky SD’s original grind button must work with the scale assembly fitted or removed, even if the controller is unplugged, powered off, starting up or unable to read a scale. No menu selection or software permission is required for manual grinding. Keep the button directly accessible with the grounds cup in place.
+
+With automatic dosing idle, hold to grind and release to stop. If both controls request grinding, the motor can keep running until both requests end. The factory button is not an emergency stop. See [manual control tests](https://github.com/rsduevang/GrindController/issues/10) and the [interface review](hardware/rocky-sd/wiring/).
+
 ## How a brew works
 
 Choose a recipe with the push encoder. The proposed default is **60 g of dry coffee per litre of brew water**. The split prototype weighs coffee on the left and water on the right. Tare each platform independently.
@@ -25,7 +31,7 @@ Choose a recipe with the push encoder. The proposed default is **60 g of dry cof
 1. Tare the empty water vessel on the right. Add water away from the grinder and return the vessel to the scale.
 2. Confirm the stable reading to save the coffee target.
 3. Tare the grounds cup on the left. The saved target stays on screen.
-4. Press again to start dosing from the hopper. Press once during a run to stop.
+4. Press again to start dosing from the hopper. Press the encoder once to cancel automatic dosing. A held factory button can still run the motor.
 
 ### Beans first
 
