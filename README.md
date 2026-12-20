@@ -16,7 +16,7 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 The left ESP32-S3 reads coffee and controls the interface. The right ESP32-C3 reads water and needs only its own USB-C power lead. The planned ESP-NOW link needs no router or cable between scales. [Firmware and pairing tests](https://github.com/rsduevang/GrindController/issues/15) are pending.
 
-[Print kit](hardware/rocky-sd/Rocky-fit.zip) · [USB-C test piece](hardware/rocky-sd/usb_check.stl) · [Water housing interior](hardware/rocky-sd/water-open.jpg)
+[Printer settings for all parts](hardware/rocky-sd/#printer-settings) · [Print kit](hardware/rocky-sd/Rocky-fit.zip) · [USB-C test piece](hardware/rocky-sd/usb_check.stl) · [Water housing interior](hardware/rocky-sd/water-open.jpg)
 
 [![Scale and control wiring](hardware/rocky-sd/wiring/scales.png)](hardware/rocky-sd/wiring/scales.png)
 
