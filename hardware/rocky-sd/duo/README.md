@@ -16,7 +16,7 @@ Fit prototype for the Ender 3 V2. One continuous 200 × 180 mm print holds two l
 | spacer | 4 | Pair for each load cell |
 | dock | 1 | Blank until the original tray tabs are measured |
 
-Use the supplied STL orientations, 100% scale. Start with PETG, 0.4 mm nozzle, 0.2 mm layers, 4 walls, 5 solid layers each side and 25% infill. Follow spool and build-surface recommendations for temperatures and release layer. Centre the base with a 5 mm brim (210 × 190 mm). Check clips, purge path and cable-hole bridging in the slicer. Print other pieces separately.
+Use the supplied STL orientations at 100% scale. Follow the [PolyLite PETG printer settings](../#printer-settings) and [Duo table](../#settings-by-part) for wall counts and infill. Follow spool and build-surface recommendations for temperatures and release layer. Centre the base with a 5 mm brim (210 × 190 mm). Check clips, purge path and cable-hole bridging in the slicer. Print other pieces separately.
 
 ## Fit checks
 
