@@ -10,7 +10,7 @@ STL units assumed to be mm. The bounding box is 121 × 117.5 × 30. The open rea
 
 ## Quick fit check
 
-1. Print rail-check.stl at 100% in PETG as supplied (121 × 20 × 12 mm). Use a 0.4 mm nozzle, 0.2 mm layers and a brim if needed. No supports. The thin bridge replaces the tray bowl for testing.
+1. Print rail-check.stl at 100% in PETG as supplied (121 × 20 × 12 mm). Use the [PETG printer settings](../#printer-settings) with a 0.4 mm nozzle, 0.2 mm layers, 4 walls and 25% gyroid infill. Add a brim if needed. No supports. The thin bridge replaces the tray bowl for testing.
 2. Unplug the grinder. Remove the original tray and hold the gauge like an upside-down U with the lips pointing inward at the bottom. Try sliding it onto the exposed tray edges from an open end. Do not force it or use it to carry a load. If the tray lacks matching edges, stop.
 3. Report whether it slides freely, binds or rocks. This checks only the cross-section. It does not confirm that a scale can sit on the tray or engage the mounting holes.
 4. For direct attachment, photograph the original tray's grinder-facing edge beside a ruler, from above and from the side. Check spacing, engagement length, height and shape. Keep the factory button accessible through its entire travel with the cup installed. Do not rely on the step for clearance.
