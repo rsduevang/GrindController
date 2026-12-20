@@ -2,11 +2,29 @@
 
 **Unverified dimensions. Print the dock test piece first once measured.** The default dock has no pins. Do not drill the grinder. The parts are a space and fit study, not a finished electrical enclosure.
 
-![Concept render with illustrative labels, OLED and knob](Rocky.jpg)
+[![Split assembly with the coffee scale and controls on the left and the independent water scale on the right](Rocky.jpg)](Rocky.jpg)
 
 ## Preferred layout
 
 Use the split assembly as shown, with coffee on the left and water on the right. Keep water_side = 1. See the [wireless schematic](wiring/) for the two independently USB-powered modules. The single-piece Duo is an alternate prototype.
+
+## Inside both enclosures
+
+Select either picture for a full-size view with the weighing plate removed.
+
+| Coffee scale · left | Water scale · right |
+| :---: | :---: |
+| [![Coffee enclosure with the ESP32-S3 at front left, HX711 at front right and grinder mounts at the rear](Rocky-coffee-left.jpg)](Rocky-coffee-left.jpg) | [![Water enclosure with the HX711 at rear left and ESP32-C3 at rear right](water-open.jpg)](water-open.jpg) |
+| Proposed left-side USB-C revision | Rear USB-C opening |
+
+**Coffee scale revision.** The proposed board position leaves the front console available for the display and encoder. The [print kit in this repository](Rocky-fit.zip) still uses the console opening shown in the earlier layout below. Board outlines and wiring are illustrative.
+
+<details>
+<summary>Earlier coffee layout with the ESP32-S3 in the console</summary>
+
+[![Coffee load cell and HX711 wired to the ESP32-S3 inside the front console](coffee-open.jpg)](coffee-open.jpg)
+
+</details>
 
 ## Front cover interior
 
@@ -27,8 +45,6 @@ The current cover.stl has a window, shaft opening and four outer case holes. It 
 
 ## Water module • print the USB test first
 
-![Water housing with weighing plate removed and simplified board outlines](water-open.jpg)
-
 [Print kit](Rocky-fit.zip) · [USB test STL](usb_check.stl) · [Parametric model](Rocky.scad)
 
 - Print usb_check.stl at 100% in PETG, floor down. It reproduces the rear wall, 16 × 10 mm cable opening and C3 seat. Check the actual plug body, insertion depth, solder joints and board before printing the base.
@@ -36,6 +52,12 @@ The current cover.stl has a window, shaft opening and four outer case holes. It 
 - Place the C3 on the rear right ledge, USB facing out. Allow 1 mm of insulating mounting tape on the 3 mm raised pads. The rear left pad reserves 26 × 40 mm for the HX711. Confirm dimensions and fix both boards securely before inserting cables. Fit low-profile wiring without upright headers. The nominal gap above a 1.6 mm PCB is 13.1 mm before deflection. Leave additional clearance for moving parts.
 - Keep the antenna away from metal, the load cell and wiring. Use a nonmetallic water plate and test reception with the filled vessel. Keep bridge leads slack. The rear opening is not splash-proof. Remove the vessel to fill it.
 - In OpenSCAD select water_open to preview placement without the plate. Board shapes and USB plug are illustrative. No radio firmware is bundled. The previous wired version is in Git history.
+
+## Tray and rail dimensions
+
+[![Tray measurements and rail cross-section for the fit gauge](rail-check/dimensions.svg)](rail-check/)
+
+See the [rail fit check](rail-check/) before testing the removable tray.
 
 ## Measure before printing
 
@@ -50,3 +72,21 @@ The current cover.stl has a window, shaft opening and four outer case holes. It 
 In OpenSCAD select a part, render with F6 and export STL. The ZIP contains nine STL designs including the USB test piece in mm. Print four spacers total and one of every other assembly part. Never print the assembly preview. Start with PETG, 0.2 mm layers and four walls. Check horizontal cable openings for bridging. Use a rigid, flat plate if a printed platform flexes.
 
 One spacer goes under the fixed left end of each bar and one above the right end. Use the cell maker's mounting orientation and screw depth. Check the unloaded and loaded gap all around the platform. No screw, wire, tray edge or cup may touch a fixed part. Test zero return and repeatability with known masses on each platform, then load one while observing the other. Keep the motor disconnected during bench development.
+
+## Wiring diagrams
+
+Select a diagram to open the full-size SVG. See the [wiring notes](wiring/) for pin assignments and bench checks.
+
+### Coffee and water scales
+
+[![Separate USB supplies and load cell connections for the two wireless scales](wiring/scales.png)](wiring/scales.svg)
+
+### Grinder interface concept
+
+[![Proposed grinder interface and factory switch](wiring/grinder.png)](wiring/grinder.svg)
+
+## Alternative single-piece enclosure
+
+[![Rocky Duo prototype with both weighing platforms in one housing](duo/Rocky-Duo.jpg)](duo/)
+
+The [Duo prototype](duo/) combines both scales in one housing.
