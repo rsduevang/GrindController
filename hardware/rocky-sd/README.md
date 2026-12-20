@@ -69,7 +69,54 @@ See the [rail fit check](rail-check/) before testing the removable tray.
 
 ## Printing and checking
 
-In OpenSCAD select a part, render with F6 and export STL. The ZIP contains nine STL designs including the USB test piece in mm. Print four spacers total and one of every other assembly part. Never print the assembly preview. Start with PETG, 0.2 mm layers and four walls. Check horizontal cable openings for bridging. Use a rigid, flat plate if a printed platform flexes.
+### Printer settings
+
+These are starting settings for **Polymaker PolyLite PETG, 1.75 mm**, with a 0.4 mm nozzle. They have not been validated by a physical test print. Use the same profile for the fit pieces and the parts they represent.
+
+| Slicer setting | Starting value |
+| --- | --- |
+| Units and scale | mm, 100% on all axes |
+| Nozzle / bed | 245 °C / 75 °C |
+| Layer height | 0.20 mm, including the first layer |
+| Speed | 20 mm/s first layer, 30 mm/s outer walls, 50 mm/s other moves that extrude material |
+| Part cooling | Off for the first two layers, then 20% |
+| Solid layers | 5 top and 5 bottom |
+| Supports | Off to start. Inspect the USB and cable bridges in the slicer preview. |
+| Adhesion | No brim by default. Use a 5 mm outer brim for the Duo base or if corners lift. |
+
+Check your hotend's temperature limit and the build surface's PETG release instructions. Keep the printer profile's retraction settings until you test them. [Polymaker's filament guide](https://polymaker.com/product/polylite-petg/) lists the temperature range and drying instructions.
+
+### Settings by part
+
+Choose the split kit **or** the Duo. Counts are per build. Use gyroid for partial infill and solid rectilinear fill at 100%. Thin walls and small parts may already be solid in the slicer preview.
+
+| Split kit file | Qty | Walls | Infill | Orientation and checks |
+| --- | ---: | ---: | ---: | --- |
+| `usb_check.stl` | 1 test | 4 | 25% | Floor down. Check the water board and plug before printing its base. |
+| `coffee_base.stl` | 1 | 4 | 25% | Floor down, cavity up. Check the cable passage. |
+| `water_base.stl` | 1 | 4 | 25% | Floor down, guides up. Inspect the USB bridge. |
+| `console.stl` | 1 | 4 | 25% | Floor down, posts up. Keep the pilot holes clear. |
+| `cover.stl` | 1 | 4 | 25% | Flat on the bed. Check the display and encoder openings. |
+| `coffee_plate.stl` | 1 | 6 | 40% | Flat, countersinks up. Check that screw heads sit flush. |
+| `water_plate.stl` | 1 | 6 | 40% | Flat, countersinks up. Check for lifted corners. |
+| `spacer.stl` | 4 | 4 | 100% | Broad face down, holes vertical. Check equal thickness. |
+| `dock.stl` | 1 | 5 | 40% | Flat mounting face down, pins up if enabled. Verify dimensions first. |
+
+For the separate left-USB-C revision, print one `coffee_usb_check.stl` floor down with 4 walls and 25% infill. Use the same settings for the revised coffee base. This extra test piece is outside the nine-file [split kit](Rocky-fit.zip).
+
+| [Duo](duo/) file | Qty | Walls | Infill | Orientation and checks |
+| --- | ---: | ---: | ---: | --- |
+| `base.stl` | 1 | 4 | 25% | Floor down. Centre the 210 × 190 mm footprint including the brim. Check clips and purge path. |
+| `plate.stl` | 2 | 6 | 40% | Flat, countersinks up. Check that both plates move independently. |
+| `cover.stl` | 1 | 4 | 25% | Flat on the bed, openings vertical. |
+| `spacer.stl` | 4 | 4 | 100% | Broad face down, holes vertical. |
+| `dock.stl` | 1 | 5 | 40% | Flat mounting face down, pins up if enabled. Use the Duo dock. |
+
+**Optional [rail gauge](rail-check/).** Print one `rail-check.stl` with 4 walls and 25% infill, supports off. Keep the exported orientation with the U-shaped outline on the bed and a print height of 12 mm. Remove any brim before checking the fit.
+
+### Assembly checks
+
+In OpenSCAD select an individual part, render with F6 and export STL. Skip assembly and interior previews. Let the plates cool on the bed before removal. If a printed platform flexes under load, use a rigid, flat plate.
 
 One spacer goes under the fixed left end of each bar and one above the right end. Use the cell maker's mounting orientation and screw depth. Check the unloaded and loaded gap all around the platform. No screw, wire, tray edge or cup may touch a fixed part. Test zero return and repeatability with known masses on each platform, then load one while observing the other. Keep the motor disconnected during bench development.
 
