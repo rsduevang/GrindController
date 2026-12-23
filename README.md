@@ -2,7 +2,7 @@
 
 An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio Rocky SD doserless grinder**. Weigh the water or the beans first. The display calculates the other quantity from your recipe.
 
-**Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. There is no flashable firmware, verified enclosure or approved motor interface yet.
+**Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. Start with [USB board diagnostics](diagnostics/) for the bare S3 and C3. Production firmware, enclosure verification and motor approval are pending.
 
 ## Split enclosure and wiring
 
