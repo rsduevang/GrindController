@@ -2,6 +2,7 @@ name: OTA firmware builds
 on:
   workflow_dispatch:
   push:
+    branches: ['main']
     paths: ['firmware/**', '.github/workflows/firmware.yml', 'diagnostics/src/checks.h']
   pull_request:
     paths: ['firmware/**', '.github/workflows/firmware.yml', 'diagnostics/src/checks.h']
@@ -15,6 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         board: [s3, c3]
+        version: ['0.0.1', '0.0.2']
+    env:
+      GRIND_VERSION: ${{ matrix.version }}
     defaults:
       run:
         working-directory: firmware
@@ -29,10 +33,10 @@ jobs:
       - name: Validate app signing and slot fit with a disposable test key
         run: |
           python -m espsecure generate_signing_key --version 2 /tmp/ci-test-key.pem
-          python tools/sign_release.py --key /tmp/ci-test-key.pem --version 0.0.2 --board ${{ matrix.board }} --output /tmp/ci-test-release
+          python tools/sign_release.py --key /tmp/ci-test-key.pem --version ${{ matrix.version }} --board ${{ matrix.board }} --output /tmp/ci-test-release
       - uses: actions/upload-artifact@v4
         with:
-          name: GrindController-unsigned-0.0.2-${{ matrix.board }}
+          name: GrindController-unsigned-${{ matrix.version }}-${{ matrix.board }}
           include-hidden-files: true
           path: |
             firmware/.pio/build/${{ matrix.board }}/firmware.bin

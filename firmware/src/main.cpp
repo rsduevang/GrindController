@@ -291,7 +291,9 @@ bool validatePending(bool healthy) {
 } // namespace
 } // namespace grind
 
-extern "C" void app_main() {
+namespace {
+
+void runController(void*) {
     using namespace grind;
     forceMotorOff();
     activationMutex = xSemaphoreCreateMutex();
@@ -326,5 +328,16 @@ extern "C" void app_main() {
         servicePeer();
         if (now >= nextReport) { report(); nextReport = now + 5000000; }
         vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+
+} // namespace
+
+extern "C" void app_main() {
+    grind::forceMotorOff();
+    // Provisioning parses a full certificate and network settings; IDF's small
+    // default main-task stack is insufficient for these calls on either chip.
+    if (xTaskCreate(runController, "grind_controller", 12288, nullptr, 5, nullptr) != pdPASS) {
+        ESP_LOGE("grind", "Cannot allocate controller task; motor remains off");
     }
 }
