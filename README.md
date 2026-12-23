@@ -2,7 +2,7 @@
 
 An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio Rocky SD doserless grinder**. Weigh the water or the beans first. The display calculates the other quantity from your recipe.
 
-**Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. Start with [USB board diagnostics](diagnostics/) for the bare S3 and C3. Production firmware, enclosure verification and motor approval are pending.
+**Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. Start with [USB board diagnostics](diagnostics/) for the bare S3 and C3, then install the [signed OTA development firmware](firmware/). Production firmware, enclosure verification and motor approval are pending.
 
 ## Split enclosure and wiring
 
@@ -111,8 +111,9 @@ Allow separately for a rigid base, removable tray, spacers, fasteners, non-slip 
 
 | Milestone | Work | Completion check |
 | --- | --- | --- |
+| [v0.0.2 · Secure OTA updates](https://github.com/rsduevang/GrindController/milestone/5) | [Provision and test signed OTA on S3 and C3](https://github.com/rsduevang/GrindController/issues/16). This precedes v0.1. | Both boards update to a trusted release and reject invalid or unauthorized updates. |
 | [v0.1 · Recipe calculator](https://github.com/rsduevang/GrindController/milestone/1) | [Measure vessels](https://github.com/rsduevang/GrindController/issues/1) → [mock up the base](https://github.com/rsduevang/GrindController/issues/13). In parallel, [set up PlatformIO](https://github.com/rsduevang/GrindController/issues/2) → [test the maths](https://github.com/rsduevang/GrindController/issues/3). | Both examples pass automated tests and the proposed layout fits. |
-| [v0.2 · Working scale and menu](https://github.com/rsduevang/GrindController/milestone/2) | [Calibrate the scale](https://github.com/rsduevang/GrindController/issues/4), [build the menu](https://github.com/rsduevang/GrindController/issues/5) and [combine the workflows](https://github.com/rsduevang/GrindController/issues/6). | Swapping containers preserves the target without starting a grind. |
+| [v0.2 · Working scale and menu](https://github.com/rsduevang/GrindController/milestone/2) | [Calibrate the scale](https://github.com/rsduevang/GrindController/issues/4), [build the menu](https://github.com/rsduevang/GrindController/issues/5), [add firmware update permission](https://github.com/rsduevang/GrindController/issues/17) and [combine the workflows](https://github.com/rsduevang/GrindController/issues/6). | Swapping containers preserves the target without starting a grind. |
 | [v0.3 · Simulated grinding](https://github.com/rsduevang/GrindController/milestone/3) | [Test stop and fault handling](https://github.com/rsduevang/GrindController/issues/7), [timing](https://github.com/rsduevang/GrindController/issues/8) and [weight cutoff](https://github.com/rsduevang/GrindController/issues/9). | The LED turns off on stop, timeout or a required sensor fault and stays off after reset. |
 | [v1.0 · Grinder integration](https://github.com/rsduevang/GrindController/milestone/4) | [Review the Rocky SD interface](https://github.com/rsduevang/GrindController/issues/10), [measure real doses](https://github.com/rsduevang/GrindController/issues/11) and [publish the build guide](https://github.com/rsduevang/GrindController/issues/12). | A repeatable build and measured results are available for the tested machine. |
 
