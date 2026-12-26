@@ -1,0 +1,9 @@
+.pio/
+sdkconfig.s3
+sdkconfig.c3
+sdkconfig.old
+build/
+artifacts/
+*.pem
+*.key
+__pycache__/
