@@ -47,6 +47,7 @@ constexpr int64_t provisionDurationUs = 180LL * 1000000;
 constexpr int64_t updateHoldUs = 2000000;
 constexpr int64_t provisionHoldUs = 6000000;
 Settings settings;
+AccessPoint preferredAccessPoint;
 nvs_handle_t storage;
 char minimumVersion[32] = "0.0.0";
 char serialLine[4096];
@@ -76,6 +77,15 @@ esp_err_t loadSettings() {
     error = nvs_get_blob(storage, "settings", &settings, &size);
     if (error == ESP_ERR_NVS_NOT_FOUND) settings = Settings{};
     else if (error != ESP_OK || size != sizeof(settings) || !validSettings(settings)) return ESP_ERR_INVALID_STATE;
+    size = sizeof(preferredAccessPoint);
+    error = nvs_get_blob(storage, "wifi_ap", &preferredAccessPoint, &size);
+    if (error == ESP_ERR_NVS_NOT_FOUND) preferredAccessPoint = AccessPoint{};
+    else if (error != ESP_OK || size != sizeof(preferredAccessPoint) ||
+             preferredAccessPoint.channel < 1 || preferredAccessPoint.channel > 13 ||
+             (preferredAccessPoint.address[0] & 1)) {
+        ESP_LOGW(tag, "Invalid preferred access point; falling back to automatic selection");
+        preferredAccessPoint = AccessPoint{};
+    }
     size = sizeof(minimumVersion);
     error = nvs_get_str(storage, "version_floor", minimumVersion, &size);
     if (error == ESP_ERR_NVS_NOT_FOUND) std::strcpy(minimumVersion, "0.0.0");
@@ -109,11 +119,14 @@ bool localSelfTest() {
 void report() {
     const auto* app = esp_app_get_description();
     const auto* partition = esp_ota_get_running_partition();
-    ESP_LOGI(tag, "STATUS board=%s version=%s slot=%s wifi=%s peer=%s allow_ota=%s updating=%s provision=%s",
+    AccessPoint actual{};
+    currentAccessPoint(actual);
+    ESP_LOGI(tag, "STATUS board=%s version=%s slot=%s wifi=%s peer=%s allow_ota=%s updating=%s provision=%s name=%s ap_channel=%u ap_bssid=%02x:%02x:%02x:%02x:%02x:%02x",
              role, app->version, partition ? partition->label : "unknown",
              networkConnected() ? "online" : "offline", peerConnected() ? "online" : "offline",
              allowUpdate.load() ? "yes" : "no", updating.load() ? "yes" : "no",
-             esp_timer_get_time() < provisionUntil ? "open" : "closed");
+             esp_timer_get_time() < provisionUntil ? "open" : "closed", deviceName, actual.channel,
+             actual.address[0], actual.address[1], actual.address[2], actual.address[3], actual.address[4], actual.address[5]);
 }
 
 bool readText(cJSON* root, const char* field, char* output, size_t capacity, bool optional = false) {
@@ -165,7 +178,8 @@ bool provision(cJSON* root) {
                            !(candidate.peer[0] & 1);
         if (!candidate.paired) { wipe(&candidate, sizeof(candidate)); return false; }
     }
-    const bool saved = saveSettings(candidate);
+    const esp_err_t erased = nvs_erase_key(storage, "wifi_ap");
+    const bool saved = (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) && saveSettings(candidate);
     wipe(&candidate, sizeof(candidate));
     if (!saved) return false;
     auto* time = cJSON_GetObjectItemCaseSensitive(root, "time");
@@ -174,6 +188,20 @@ bool provision(cJSON* root) {
         settimeofday(&now, nullptr);
     }
     return true;
+}
+
+bool saveAccessPoint(cJSON* root) {
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "automatic"))) {
+        const esp_err_t error = nvs_erase_key(storage, "wifi_ap");
+        return (error == ESP_OK || error == ESP_ERR_NVS_NOT_FOUND) && nvs_commit(storage) == ESP_OK;
+    }
+    AccessPoint candidate{};
+    const auto* channel = cJSON_GetObjectItemCaseSensitive(root, "channel");
+    if (!cJSON_IsNumber(channel) || channel->valuedouble != channel->valueint ||
+        channel->valueint < 1 || channel->valueint > 13 ||
+        !readHex(root, "bssid", candidate.address, sizeof(candidate.address)) || (candidate.address[0] & 1)) return false;
+    candidate.channel = static_cast<uint8_t>(channel->valueint);
+    return nvs_set_blob(storage, "wifi_ap", &candidate, sizeof(candidate)) == ESP_OK && nvs_commit(storage) == ESP_OK;
 }
 
 void processLine() {
@@ -189,6 +217,9 @@ void processLine() {
     if (cJSON_IsString(action) && std::strcmp(action->valuestring, "provision") == 0 && !updating.load()) {
         reboot = provision(root);
         ESP_LOGI(tag, "%s", reboot ? "CONFIG_SAVED" : "CONFIG_REJECTED");
+    } else if (cJSON_IsString(action) && std::strcmp(action->valuestring, "access_point") == 0 && !updating.load()) {
+        reboot = saveAccessPoint(root);
+        ESP_LOGI(tag, "%s", reboot ? "ACCESS_POINT_SAVED" : "ACCESS_POINT_REJECTED");
     } else if (cJSON_IsString(action) && std::strcmp(action->valuestring, "allow") == 0) {
         const auto* value = cJSON_GetObjectItemCaseSensitive(root, "value");
         if (cJSON_IsBool(value)) {
@@ -310,7 +341,7 @@ extern "C" void app_main() {
     esp_err_t error = loadSettings();
     bool healthy = activationMutex && serialReady && error == ESP_OK && localSelfTest();
     if (healthy) {
-        error = startNetwork(settings);
+        error = startNetwork(settings, preferredAccessPoint);
         healthy = error == ESP_OK;
     }
     ESP_LOGI(tag, "SELF_TEST %s", healthy ? "PASS" : "FAIL");

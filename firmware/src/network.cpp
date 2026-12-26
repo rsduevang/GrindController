@@ -95,13 +95,15 @@ esp_err_t initializePeer(const Settings& settings) {
 
 } // namespace
 
-esp_err_t startNetwork(const Settings& settings) {
+esp_err_t startNetwork(const Settings& settings, const AccessPoint& preferred) {
     configured = settings.ssid[0] != '\0';
     peerSettings = &settings; // Main settings persist for the lifetime of this boot.
     esp_err_t error = esp_netif_init();
     if (error != ESP_OK) return error;
     if ((error = esp_event_loop_create_default()) != ESP_OK) return error;
-    if (!esp_netif_create_default_wifi_sta()) return ESP_ERR_NO_MEM;
+    esp_netif_t* station = esp_netif_create_default_wifi_sta();
+    if (!station) return ESP_ERR_NO_MEM;
+    if ((error = esp_netif_set_hostname(station, deviceName)) != ESP_OK) return error;
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     if ((error = esp_wifi_init(&init)) != ESP_OK) return error;
     if ((error = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onEvent, nullptr)) != ESP_OK) return error;
@@ -114,6 +116,11 @@ esp_err_t startNetwork(const Settings& settings) {
         std::memcpy(connection.sta.password, settings.password, std::strlen(settings.password));
         connection.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
         connection.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+        if (preferred.channel) {
+            connection.sta.bssid_set = true;
+            std::memcpy(connection.sta.bssid, preferred.address, sizeof(preferred.address));
+            connection.sta.channel = preferred.channel;
+        }
         connection.sta.threshold.rssi = -90;
         connection.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
         connection.sta.pmf_cfg.capable = true;
@@ -126,6 +133,14 @@ esp_err_t startNetwork(const Settings& settings) {
 }
 
 bool networkConnected() { return connected.load(); }
+
+bool currentAccessPoint(AccessPoint& accessPoint) {
+    wifi_ap_record_t record{};
+    if (!networkConnected() || esp_wifi_sta_get_ap_info(&record) != ESP_OK) return false;
+    std::memcpy(accessPoint.address, record.bssid, sizeof(accessPoint.address));
+    accessPoint.channel = record.primary;
+    return true;
+}
 
 bool peerConnected() {
     const uint32_t last = lastPeerMs.load();
