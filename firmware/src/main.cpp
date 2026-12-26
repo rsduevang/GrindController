@@ -10,6 +10,7 @@
 #include <cJSON.h>
 #include <driver/gpio.h>
 #include <driver/usb_serial_jtag.h>
+#include <driver/usb_serial_jtag_vfs.h>
 #include <esp_app_desc.h>
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -291,9 +292,7 @@ bool validatePending(bool healthy) {
 } // namespace
 } // namespace grind
 
-namespace {
-
-void runController(void*) {
+extern "C" void app_main() {
     using namespace grind;
     forceMotorOff();
     activationMutex = xSemaphoreCreateMutex();
@@ -306,6 +305,8 @@ void runController(void*) {
     usb.rx_buffer_size = sizeof(serialLine);
     usb.tx_buffer_size = 1024;
     const bool serialReady = usb_serial_jtag_driver_install(&usb) == ESP_OK;
+    if (serialReady) usb_serial_jtag_vfs_use_driver();
+    ESP_LOGI(tag, "Controller startup, USB console %s", serialReady ? "ready" : "failed");
     esp_err_t error = loadSettings();
     bool healthy = activationMutex && serialReady && error == ESP_OK && localSelfTest();
     if (healthy) {
@@ -328,16 +329,5 @@ void runController(void*) {
         servicePeer();
         if (now >= nextReport) { report(); nextReport = now + 5000000; }
         vTaskDelay(pdMS_TO_TICKS(20));
-    }
-}
-
-} // namespace
-
-extern "C" void app_main() {
-    grind::forceMotorOff();
-    // Provisioning parses a full certificate and network settings; IDF's small
-    // default main-task stack is insufficient for these calls on either chip.
-    if (xTaskCreate(runController, "grind_controller", 12288, nullptr, 5, nullptr) != pdPASS) {
-        ESP_LOGE("grind", "Cannot allocate controller task; motor remains off");
     }
 }
