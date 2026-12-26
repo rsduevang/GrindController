@@ -26,20 +26,35 @@ struct Heartbeat {
 static_assert(sizeof(Heartbeat) == 16);
 
 std::atomic<bool> connected{false};
+std::atomic<bool> reconnect{false};
+std::atomic<unsigned> disconnectReason{0};
 std::atomic<uint32_t> lastPeerMs{0};
 bool configured = false, paired = false, sntpStarted = false;
+const Settings* peerSettings = nullptr;
+bool peerInitializationAttempted = false;
 uint8_t peerMac[6]{};
 QueueHandle_t incoming = nullptr;
 uint32_t session = 0, sequence = 0, remoteSession = 0, remoteSequence = 0;
 uint64_t lastTransmitUs = 0;
+uint64_t nextConnectionUs = 0;
+unsigned authTimeouts = 0;
+int8_t defaultTxPower = 78;
 
-void onEvent(void*, esp_event_base_t base, int32_t id, void*) {
+void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && configured) {
-        esp_wifi_connect();
+        reconnect = true;
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        const auto* event = static_cast<const wifi_event_sta_connected_t*>(data);
+        ESP_LOGI(tag, "Wi-Fi associated: channel %u, auth mode %u", event->channel, event->authmode);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        const auto* event = static_cast<const wifi_event_sta_disconnected_t*>(data);
         connected = false;
         lastPeerMs = 0;
-        if (configured) esp_wifi_connect();
+        disconnectReason = event->reason;
+        ESP_LOGW(tag, "Wi-Fi disconnected: reason %u, RSSI %d, AP %02x:%02x:%02x:%02x:%02x:%02x",
+                 event->reason, event->rssi, event->bssid[0], event->bssid[1], event->bssid[2],
+                 event->bssid[3], event->bssid[4], event->bssid[5]);
+        reconnect = configured;
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         connected = true;
         ESP_LOGI(tag, "Wi-Fi connected");
@@ -82,6 +97,7 @@ esp_err_t initializePeer(const Settings& settings) {
 
 esp_err_t startNetwork(const Settings& settings) {
     configured = settings.ssid[0] != '\0';
+    peerSettings = &settings; // Main settings persist for the lifetime of this boot.
     esp_err_t error = esp_netif_init();
     if (error != ESP_OK) return error;
     if ((error = esp_event_loop_create_default()) != ESP_OK) return error;
@@ -96,13 +112,17 @@ esp_err_t startNetwork(const Settings& settings) {
         wifi_config_t connection{};
         std::memcpy(connection.sta.ssid, settings.ssid, std::strlen(settings.ssid));
         std::memcpy(connection.sta.password, settings.password, std::strlen(settings.password));
+        connection.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+        connection.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+        connection.sta.threshold.rssi = -90;
         connection.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
         connection.sta.pmf_cfg.capable = true;
         if ((error = esp_wifi_set_config(WIFI_IF_STA, &connection)) != ESP_OK) return error;
     }
     if ((error = esp_wifi_start()) != ESP_OK) return error;
     if ((error = esp_wifi_set_ps(WIFI_PS_NONE)) != ESP_OK) return error;
-    return initializePeer(settings);
+    esp_wifi_get_max_tx_power(&defaultTxPower);
+    return ESP_OK;
 }
 
 bool networkConnected() { return connected.load(); }
@@ -113,8 +133,34 @@ bool peerConnected() {
 }
 
 void servicePeer() {
-    if (!paired || !networkConnected()) return;
     const uint64_t now = esp_timer_get_time();
+    if (!networkConnected()) {
+        if (configured && reconnect.load() && now >= nextConnectionUs) {
+            reconnect = false;
+            nextConnectionUs = now + 3000000;
+            // Some compact C3 boards struggle to transmit authentication frames
+            // at their default output power. Try a reduced legal power after
+            // repeated unanswered requests, then restore the original setting.
+            if (!controller && disconnectReason.load() == WIFI_REASON_AUTH_EXPIRE) {
+                ++authTimeouts;
+                if (authTimeouts == 3 && defaultTxPower > 44) {
+                    if (esp_wifi_set_max_tx_power(44) == ESP_OK) ESP_LOGW(tag, "Retrying C3 Wi-Fi at reduced transmit power");
+                } else if (authTimeouts == 6) {
+                    esp_wifi_set_max_tx_power(defaultTxPower);
+                    authTimeouts = 0;
+                }
+            }
+            if (esp_wifi_connect() != ESP_OK) reconnect = true;
+        }
+        return;
+    }
+    authTimeouts = 0;
+    if (!peerInitializationAttempted && peerSettings && peerSettings->paired) {
+        peerInitializationAttempted = true;
+        const esp_err_t error = initializePeer(*peerSettings);
+        if (error != ESP_OK) ESP_LOGE(tag, "Encrypted peer initialization failed: %s", esp_err_to_name(error));
+    }
+    if (!paired) return;
     if (controller && now - lastTransmitUs >= 1000000) {
         lastTransmitUs = now;
         const Heartbeat frame{heartbeatProtocol, session, ++sequence, ping, {}};
