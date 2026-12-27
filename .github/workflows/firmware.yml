@@ -29,6 +29,7 @@ jobs:
           python-version: '3.11'
       - run: g++ -std=c++11 -Wall -Wextra -Werror test_policy.cpp -o /tmp/grind-policy && /tmp/grind-policy
       - run: node tools/test_owner_page.js
+      - run: python tools/build_fonts.py && git diff --exit-code -- src/vendor/font_data.h
       - name: Decode setup Wi-Fi QR independently
         run: |
           python -m pip install Pillow==11.3.0 zxing-cpp==2.3.0

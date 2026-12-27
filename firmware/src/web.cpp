@@ -232,6 +232,8 @@ esp_err_t status(httpd_req_t* request) {
     cJSON_AddStringToObject(result, "setup", wifiSetupState());
     cJSON_AddStringToObject(result, "ota", otaState());
     cJSON_AddBoolToObject(result, "update_screen", updateScreenActive());
+    cJSON_AddStringToObject(result, "display_font", displayFontName());
+    cJSON_AddBoolToObject(result, "font_preview", displayFontPreview());
     cJSON_AddNumberToObject(result, "progress", updateProgress);
     cJSON* remote = cJSON_AddObjectToObject(result, "peer");
     cJSON_AddStringToObject(remote, "ssid", peer.ssid);
@@ -267,7 +269,11 @@ esp_err_t change(httpd_req_t* request) {
     cJSON* parsed = cJSON_Parse(body);
     std::memset(body, 0, sizeof(body));
     bool accepted = false;
-    if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/permission") == 0) {
+    if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/display") == 0) {
+        cJSON* font = cJSON_GetObjectItemCaseSensitive(parsed, "font");
+        cJSON* preview = cJSON_GetObjectItemCaseSensitive(parsed, "preview");
+        accepted = cJSON_IsString(font) && cJSON_IsBool(preview) && configureDisplay(font->valuestring, cJSON_IsTrue(preview));
+    } else if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/permission") == 0) {
         cJSON* allowed = cJSON_GetObjectItemCaseSensitive(parsed, "allow");
         accepted = cJSON_IsBool(allowed) && setUpdatePermission(cJSON_IsTrue(allowed));
     } else if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/setup") == 0) {
@@ -343,7 +349,7 @@ esp_err_t startOwnerInterface() {
     httpd_uri_t information{};
     information.uri = "/api/status"; information.method = HTTP_GET; information.handler = status;
     httpd_register_uri_handler(server, &information);
-    for (const char* path : {"/api/wifi", "/api/permission", "/api/setup", "/api/reset-wifi"}) {
+    for (const char* path : {"/api/wifi", "/api/permission", "/api/setup", "/api/reset-wifi", "/api/display"}) {
         httpd_uri_t endpoint{};
         endpoint.uri = path; endpoint.method = HTTP_POST; endpoint.handler = change;
         httpd_register_uri_handler(server, &endpoint);
