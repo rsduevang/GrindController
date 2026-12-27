@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         board: [s3, c3]
-        version: ['0.0.1', '0.0.2']
+        version: ['0.0.3', '0.0.4']
     env:
       GRIND_VERSION: ${{ matrix.version }}
     defaults:

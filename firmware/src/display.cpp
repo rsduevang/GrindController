@@ -1,0 +1,128 @@
+#include "device.h"
+
+#include <cstdio>
+#include <cstring>
+#include <driver/i2c.h>
+#include <esp_app_desc.h>
+#include <esp_log.h>
+#include <esp_timer.h>
+
+namespace grind {
+namespace {
+uint8_t address = 0;
+uint8_t screen[1024]{};
+uint64_t nextDraw = 0;
+
+// Original compact 5x7 uppercase glyphs, stored as rows for legibility.
+struct Glyph { char character; uint8_t rows[7]; };
+constexpr Glyph glyphs[] = {
+ {'A',{14,17,17,31,17,17,17}}, {'B',{30,17,17,30,17,17,30}},
+ {'C',{14,17,16,16,16,17,14}}, {'D',{30,17,17,17,17,17,30}},
+ {'E',{31,16,16,30,16,16,31}}, {'F',{31,16,16,30,16,16,16}},
+ {'G',{14,17,16,23,17,17,15}}, {'H',{17,17,17,31,17,17,17}},
+ {'I',{14,4,4,4,4,4,14}}, {'J',{7,2,2,2,18,18,12}},
+ {'K',{17,18,20,24,20,18,17}}, {'L',{16,16,16,16,16,16,31}},
+ {'M',{17,27,21,21,17,17,17}}, {'N',{17,25,25,21,19,19,17}},
+ {'O',{14,17,17,17,17,17,14}}, {'P',{30,17,17,30,16,16,16}},
+ {'Q',{14,17,17,17,21,18,13}}, {'R',{30,17,17,30,20,18,17}},
+ {'S',{15,16,16,14,1,1,30}}, {'T',{31,4,4,4,4,4,4}},
+ {'U',{17,17,17,17,17,17,14}}, {'V',{17,17,17,17,17,10,4}},
+ {'W',{17,17,17,21,21,27,17}}, {'X',{17,17,10,4,10,17,17}},
+ {'Y',{17,17,10,4,4,4,4}}, {'Z',{31,1,2,4,8,16,31}},
+ {'0',{14,17,19,21,25,17,14}}, {'1',{4,12,4,4,4,4,14}},
+ {'2',{14,17,1,2,4,8,31}}, {'3',{30,1,1,14,1,1,30}},
+ {'4',{2,6,10,18,31,2,2}}, {'5',{31,16,16,30,1,1,30}},
+ {'6',{14,16,16,30,17,17,14}}, {'7',{31,1,2,4,8,8,8}},
+ {'8',{14,17,17,14,17,17,14}}, {'9',{14,17,17,15,1,1,14}},
+ {'.',{0,0,0,0,0,6,6}}, {':',{0,6,6,0,6,6,0}},
+ {'-',{0,0,0,31,0,0,0}}, {'/',{1,2,2,4,8,8,16}},
+ {'%',{17,2,4,4,8,16,17}}, {'?',{14,17,1,2,4,0,4}}
+};
+
+void text(unsigned row, const char* value) {
+    size_t length = std::strlen(value);
+    const unsigned offset = length > 21 ? (esp_timer_get_time() / 700000) % (length + 4) : 0;
+    for (unsigned column = 0; column < 21; ++column) {
+        unsigned index = column + offset;
+        char character = index < length ? value[index] : ' ';
+        if (character >= 'a' && character <= 'z') character -= 'a' - 'A';
+        for (const auto& glyph : glyphs) {
+            if (glyph.character != character) continue;
+            for (unsigned y = 0; y < 7; ++y) {
+                for (unsigned x = 0; x < 5; ++x) {
+                    if (glyph.rows[y] & (1 << (4 - x))) screen[row * 128 + column * 6 + x] |= 1 << y;
+                }
+            }
+            break;
+        }
+    }
+}
+
+esp_err_t write(const uint8_t* bytes, size_t count) {
+    return i2c_master_write_to_device(I2C_NUM_0, address, bytes, count, pdMS_TO_TICKS(40));
+}
+
+void flush() {
+    for (unsigned row = 0; row < 8; ++row) {
+        uint8_t command[] = {0, static_cast<uint8_t>(0xb0 | row), 2, 0x10};
+        if (write(command, sizeof(command)) != ESP_OK) return;
+        uint8_t data[129];
+        data[0] = 0x40;
+        std::memcpy(data + 1, screen + row * 128, 128);
+        if (write(data, sizeof(data)) != ESP_OK) return;
+    }
+}
+} // namespace
+
+void startDisplay() {
+    if (!controller) return;
+    i2c_config_t config{};
+    config.mode = I2C_MODE_MASTER;
+    config.sda_io_num = GPIO_NUM_8;
+    config.scl_io_num = GPIO_NUM_9;
+    config.sda_pullup_en = GPIO_PULLUP_ENABLE;
+    config.scl_pullup_en = GPIO_PULLUP_ENABLE;
+    config.master.clk_speed = 100000;
+    if (i2c_param_config(I2C_NUM_0, &config) != ESP_OK || i2c_driver_install(I2C_NUM_0, config.mode, 0, 0, 0) != ESP_OK) return;
+    const uint8_t initialize[] = {0,0xae,0xd5,0x80,0xa8,0x3f,0xd3,0,0x40,0xad,0x8b,0xa1,0xc8,0xda,0x12,0x81,0x7f,0xd9,0x22,0xdb,0x35,0xa4,0xa6,0xaf};
+    for (uint8_t candidate : {0x3c, 0x3d}) {
+        address = candidate;
+        if (write(initialize, sizeof(initialize)) == ESP_OK) { ESP_LOGI("oled", "SH1106 status screen ready at 0x%02x", address); return; }
+    }
+    address = 0;
+    ESP_LOGW("oled", "Display not detected on SDA8/SCL9");
+}
+
+void serviceDisplay() {
+    uint64_t now = esp_timer_get_time();
+    if (!controller || !address || now < nextDraw) return;
+    nextDraw = now + 700000;
+    std::memset(screen, 0, sizeof(screen));
+    char ssid[33], ip[16], line[96];
+    networkIdentity(ssid, sizeof(ssid), ip, sizeof(ip));
+    PeerStatus peer;
+    bool linked = peerSnapshot(peer);
+    // Alternate status and browser access details; this screen is independent
+    // of the later encoder menu and remains usable without connected scales.
+    if ((now / 7000000) % 2 == 0) {
+        text(0, "GrindControllerS3");
+        text(1, ssid[0] ? ssid : "Wi-Fi disconnected");
+        std::snprintf(line, sizeof(line), "IP %s", ip[0] ? ip : "unavailable"); text(2, line);
+        text(3, "GrindControllerC3");
+        text(4, linked && peer.wifi ? peer.ssid : "Wi-Fi disconnected");
+        std::snprintf(line, sizeof(line), "IP %s", linked && peer.wifi ? peer.ip : "unavailable"); text(5, line);
+        std::snprintf(line, sizeof(line), "OTA %s %u%%", otaState(), updateProgress.load()); text(6, line);
+        std::snprintf(line, sizeof(line), "FW %s OTA %s", esp_app_get_description()->version, allowUpdate ? "Yes" : "No"); text(7, line);
+    } else {
+        text(0, setupHotspot() ? "SETUP GrindControllerS3" : "BROWSER SETUP");
+        text(1, setupHotspot() ? "Wi-Fi GrindControllerS3" : ssid);
+        std::snprintf(line, sizeof(line), "https://%s", setupHotspot() ? "192.168.4.1" : ip); text(2, line);
+        text(3, "USER owner");
+        text(4, "PASSWORD");
+        text(5, setupHotspot() ? setupPassword() : ownerPassword());
+        text(6, "lowercase word-word");
+        text(7, "Trust device TLS cert");
+    }
+    flush();
+}
+} // namespace grind

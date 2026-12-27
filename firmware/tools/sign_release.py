@@ -41,7 +41,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     public = args.output / "signing-public.pem"
     run("espsecure", "extract_public_key", "--version", 2, "--keyfile", args.key, public)
-    manifest = {"version": args.version, "signing_key_sha256": hashlib.sha256(public.read_bytes()).hexdigest(), "images": {}}
+    manifest = {"version": args.version, "protocol": 2, "signing_key_sha256": hashlib.sha256(public.read_bytes()).hexdigest(), "images": {}}
     otadata = args.output / "otadata-erased.bin"
     otadata.write_bytes(b"\xff" * 0x2000)
     for board in args.board or BOARDS:

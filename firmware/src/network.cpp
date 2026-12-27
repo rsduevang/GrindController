@@ -1,7 +1,9 @@
 #include "device.h"
 
+#include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <esp_app_desc.h>
 #include <esp_event.h>
 #include <esp_log.h>
 #include <esp_netif.h>
@@ -10,202 +12,344 @@
 #include <esp_random.h>
 #include <esp_timer.h>
 #include <esp_wifi.h>
-#include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 
 namespace grind {
 namespace {
-
 constexpr char tag[] = "network";
-constexpr uint32_t heartbeatProtocol = 0x47434f01;
-constexpr uint8_t ping = 1, pong = 2;
-struct Heartbeat {
-    uint32_t protocol, session, sequence;
-    uint8_t kind, reserved[3];
+constexpr uint32_t magic = 0x47434f02;
+enum Kind : uint8_t { statusMessage = 1, wifiMessage = 2, permissionMessage = 3 };
+struct Frame {
+    uint32_t magic, boot, sequence, recipient;
+    uint16_t protocol;
+    uint8_t kind, reserved;
+    union {
+        PeerStatus status;
+        WifiRequest wifi;
+    };
+    Frame() : magic{}, boot{}, sequence{}, recipient{}, protocol{}, kind{}, reserved{}, status{} {}
 };
-static_assert(sizeof(Heartbeat) == 16);
-
-std::atomic<bool> connected{false};
-std::atomic<bool> reconnect{false};
-std::atomic<unsigned> disconnectReason{0};
+static_assert(sizeof(Frame) <= 250, "ESP-NOW frame exceeds v1 MTU");
+std::atomic<bool> connected{false}, reconnect{false}, candidateBusy{false}, hotspot{false};
+std::atomic<bool> hotspotRequested{false};
+std::atomic<unsigned> reason{0};
 std::atomic<uint32_t> lastPeerMs{0};
-bool configured = false, paired = false, sntpStarted = false;
-const Settings* peerSettings = nullptr;
-bool peerInitializationAttempted = false;
+std::atomic<const char*> setupState{"Idle"};
+esp_netif_t* station = nullptr;
+QueueHandle_t incoming = nullptr, wifiRequests = nullptr;
+SemaphoreHandle_t peerMutex = nullptr;
+PeerStatus remote;
+Settings savedNetwork;
+AccessPoint savedAccessPoint;
+std::atomic<bool> configured{false}, switching{false};
+bool paired = false, sntpStarted = false;
 uint8_t peerMac[6]{};
-QueueHandle_t incoming = nullptr;
-uint32_t session = 0, sequence = 0, remoteSession = 0, remoteSequence = 0;
-uint64_t lastTransmitUs = 0;
-uint64_t nextConnectionUs = 0;
+uint32_t boot = 0, sequence = 0, remoteBoot = 0, remoteSequence = 0;
+uint64_t lastTransmit = 0, nextConnection = 0, lastHop = 0, offlineSince = 0;
+uint64_t candidateDeadline = 0, lastConfigTransmit = 0, hotspotUntil = 0;
+WifiRequest candidate;
+bool candidateConnected = false;
 unsigned authTimeouts = 0;
 int8_t defaultTxPower = 78;
 
 void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START && configured) {
-        reconnect = true;
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
-        const auto* event = static_cast<const wifi_event_sta_connected_t*>(data);
-        ESP_LOGI(tag, "Wi-Fi associated: channel %u, auth mode %u", event->channel, event->authmode);
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        const auto* event = static_cast<const wifi_event_sta_disconnected_t*>(data);
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) reconnect = configured;
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         connected = false;
-        lastPeerMs = 0;
-        disconnectReason = event->reason;
-        ESP_LOGW(tag, "Wi-Fi disconnected: reason %u, RSSI %d, AP %02x:%02x:%02x:%02x:%02x:%02x",
-                 event->reason, event->rssi, event->bssid[0], event->bssid[1], event->bssid[2],
-                 event->bssid[3], event->bssid[4], event->bssid[5]);
-        reconnect = configured;
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        const auto* event = static_cast<const wifi_event_sta_disconnected_t*>(data);
+        reason = event->reason;
+        ESP_LOGW(tag, "Wi-Fi disconnected reason=%u RSSI=%d", event->reason, event->rssi);
+        if (!switching) reconnect = configured || candidateBusy.load();
+    }
+    if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         connected = true;
         ESP_LOGI(tag, "Wi-Fi connected");
     }
 }
 
-void receive(const esp_now_recv_info_t* info, const uint8_t* data, int length) {
-    if (!info || length != sizeof(Heartbeat) || !incoming ||
-        std::memcmp(info->src_addr, peerMac, sizeof(peerMac)) != 0) return;
-    Heartbeat frame;
-    std::memcpy(&frame, data, sizeof(frame));
-    if (frame.protocol == heartbeatProtocol && frame.sequence &&
-        !frame.reserved[0] && !frame.reserved[1] && !frame.reserved[2]) {
-        xQueueSend(incoming, &frame, 0);
+esp_err_t connectTo(const char* ssid, const char* password, const AccessPoint& ap) {
+    wifi_config_t connection{};
+    std::memcpy(connection.sta.ssid, ssid, std::strlen(ssid));
+    std::memcpy(connection.sta.password, password, std::strlen(password));
+    connection.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    connection.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    connection.sta.threshold.rssi = -90;
+    connection.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
+    connection.sta.pmf_cfg.capable = true;
+    if (ap.channel) {
+        connection.sta.bssid_set = true;
+        std::memcpy(connection.sta.bssid, ap.address, 6);
+        connection.sta.channel = ap.channel;
     }
+    switching = true;
+    esp_wifi_disconnect();
+    connected = false;
+    const esp_err_t error = esp_wifi_set_config(WIFI_IF_STA, &connection);
+    switching = false;
+    reconnect = true;
+    nextConnection = esp_timer_get_time() + 300000;
+    std::memset(connection.sta.password, 0, sizeof(connection.sta.password));
+    return error;
 }
 
-esp_err_t initializePeer(const Settings& settings) {
-    if (!settings.paired) return ESP_OK;
-    std::memcpy(peerMac, settings.peer, sizeof(peerMac));
-    incoming = xQueueCreate(8, sizeof(Heartbeat));
-    if (!incoming) return ESP_ERR_NO_MEM;
-    esp_err_t error = esp_now_init();
-    if (error != ESP_OK) return error;
-    if ((error = esp_now_set_pmk(settings.pmk)) != ESP_OK) return error;
-    esp_now_peer_info_t peer{};
-    std::memcpy(peer.peer_addr, settings.peer, sizeof(peer.peer_addr));
-    std::memcpy(peer.lmk, settings.lmk, sizeof(peer.lmk));
-    peer.channel = 0; // Follow the current station channel.
-    peer.ifidx = WIFI_IF_STA;
-    peer.encrypt = true;
-    if ((error = esp_now_add_peer(&peer)) != ESP_OK) return error;
-    if ((error = esp_now_register_recv_cb(receive)) != ESP_OK) return error;
-    session = esp_random();
-    paired = true;
-    return ESP_OK;
+void receive(const esp_now_recv_info_t* info, const uint8_t* data, int length) {
+    if (!info || !incoming || length != sizeof(Frame) || std::memcmp(info->src_addr, peerMac, 6) != 0) return;
+    Frame frame;
+    std::memcpy(&frame, data, sizeof(frame));
+    if (frame.magic == magic && frame.protocol == linkProtocol && !frame.reserved && frame.sequence) xQueueSend(incoming, &frame, 0);
 }
 
+void send(Frame& frame) {
+    frame.magic = magic;
+    frame.protocol = linkProtocol;
+    frame.boot = boot;
+    frame.sequence = ++sequence;
+    esp_now_send(peerMac, reinterpret_cast<uint8_t*>(&frame), sizeof(frame));
+}
+
+void makeStatus(PeerStatus& value) {
+    std::snprintf(value.version, sizeof(value.version), "%s", esp_app_get_description()->version);
+    updateTarget(value.target, sizeof(value.target));
+    networkIdentity(value.ssid, sizeof(value.ssid), value.ip, sizeof(value.ip));
+    currentAccessPoint(value.accessPoint);
+    value.boot = boot;
+    value.healthy = healthyBoot;
+    value.wifi = connected;
+    value.allowed = allowUpdate;
+    value.busy = updating || candidateBusy;
+}
+
+void finishCandidate(bool success) {
+    if (success) {
+        setupState = "Connected on both boards";
+        savedNetwork = settingsSnapshot();
+        savedAccessPoint = candidate.accessPoint;
+        configured = true;
+        hotspotUntil = esp_timer_get_time() + 15000000;
+    } else {
+        setupState = "Connection failed; previous settings restored";
+        connectTo(savedNetwork.ssid, savedNetwork.password, savedAccessPoint);
+        configured = savedNetwork.ssid[0];
+        if (!configured) reconnect = false;
+    }
+    candidateBusy = false;
+    candidateConnected = false;
+    std::memset(&candidate, 0, sizeof(candidate));
+}
 } // namespace
 
 esp_err_t startNetwork(const Settings& settings, const AccessPoint& preferred) {
-    configured = settings.ssid[0] != '\0';
-    peerSettings = &settings; // Main settings persist for the lifetime of this boot.
-    esp_err_t error = esp_netif_init();
-    if (error != ESP_OK) return error;
-    if ((error = esp_event_loop_create_default()) != ESP_OK) return error;
-    esp_netif_t* station = esp_netif_create_default_wifi_sta();
+    savedNetwork = settings;
+    savedAccessPoint = preferred;
+    configured = settings.ssid[0];
+    boot = esp_random();
+    peerMutex = xSemaphoreCreateMutex();
+    incoming = xQueueCreate(5, sizeof(Frame));
+    wifiRequests = xQueueCreate(1, sizeof(WifiRequest));
+    if (!peerMutex || !incoming || !wifiRequests) return ESP_ERR_NO_MEM;
+    ESP_ERROR_CHECK(esp_netif_init());
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    station = esp_netif_create_default_wifi_sta();
     if (!station) return ESP_ERR_NO_MEM;
-    if ((error = esp_netif_set_hostname(station, deviceName)) != ESP_OK) return error;
+    ESP_ERROR_CHECK(esp_netif_set_hostname(station, deviceName));
+    if (controller && !esp_netif_create_default_wifi_ap()) return ESP_ERR_NO_MEM;
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    if ((error = esp_wifi_init(&init)) != ESP_OK) return error;
-    if ((error = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onEvent, nullptr)) != ESP_OK) return error;
-    if ((error = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onEvent, nullptr)) != ESP_OK) return error;
-    if ((error = esp_wifi_set_storage(WIFI_STORAGE_RAM)) != ESP_OK) return error;
-    if ((error = esp_wifi_set_mode(WIFI_MODE_STA)) != ESP_OK) return error;
-    if (configured) {
-        wifi_config_t connection{};
-        std::memcpy(connection.sta.ssid, settings.ssid, std::strlen(settings.ssid));
-        std::memcpy(connection.sta.password, settings.password, std::strlen(settings.password));
-        connection.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
-        connection.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
-        if (preferred.channel) {
-            connection.sta.bssid_set = true;
-            std::memcpy(connection.sta.bssid, preferred.address, sizeof(preferred.address));
-            connection.sta.channel = preferred.channel;
-        }
-        connection.sta.threshold.rssi = -90;
-        connection.sta.threshold.authmode = WIFI_AUTH_WPA2_PSK;
-        connection.sta.pmf_cfg.capable = true;
-        if ((error = esp_wifi_set_config(WIFI_IF_STA, &connection)) != ESP_OK) return error;
-    }
-    if ((error = esp_wifi_start()) != ESP_OK) return error;
-    if ((error = esp_wifi_set_ps(WIFI_PS_NONE)) != ESP_OK) return error;
+    ESP_ERROR_CHECK(esp_wifi_init(&init));
+    ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, onEvent, nullptr));
+    ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, onEvent, nullptr));
+    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    if (configured) connectTo(settings.ssid, settings.password, preferred);
+    ESP_ERROR_CHECK(esp_wifi_start());
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
     esp_wifi_get_max_tx_power(&defaultTxPower);
+    if (settings.paired) {
+        std::memcpy(peerMac, settings.peer, 6);
+        ESP_ERROR_CHECK(esp_now_init());
+        ESP_ERROR_CHECK(esp_now_set_pmk(settings.pmk));
+        esp_now_peer_info_t peer{};
+        std::memcpy(peer.peer_addr, settings.peer, 6);
+        std::memcpy(peer.lmk, settings.lmk, 16);
+        peer.ifidx = WIFI_IF_STA;
+        peer.encrypt = true;
+        ESP_ERROR_CHECK(esp_now_add_peer(&peer));
+        ESP_ERROR_CHECK(esp_now_register_recv_cb(receive));
+        paired = true;
+    }
+    offlineSince = esp_timer_get_time();
     return ESP_OK;
 }
 
-bool networkConnected() { return connected.load(); }
-
-bool currentAccessPoint(AccessPoint& accessPoint) {
+bool networkConnected() { return connected; }
+bool currentAccessPoint(AccessPoint& ap) {
     wifi_ap_record_t record{};
-    if (!networkConnected() || esp_wifi_sta_get_ap_info(&record) != ESP_OK) return false;
-    std::memcpy(accessPoint.address, record.bssid, sizeof(accessPoint.address));
-    accessPoint.channel = record.primary;
+    if (!connected || esp_wifi_sta_get_ap_info(&record) != ESP_OK) return false;
+    std::memcpy(ap.address, record.bssid, 6);
+    ap.channel = record.primary;
     return true;
 }
 
+void networkIdentity(char* ssid, size_t ssidCapacity, char* ip, size_t ipCapacity) {
+    ssid[0] = ip[0] = 0;
+    wifi_ap_record_t record{};
+    esp_netif_ip_info_t info{};
+    if (connected && esp_wifi_sta_get_ap_info(&record) == ESP_OK && esp_netif_get_ip_info(station, &info) == ESP_OK) {
+        std::snprintf(ssid, ssidCapacity, "%.*s", 32, reinterpret_cast<char*>(record.ssid));
+        std::snprintf(ip, ipCapacity, IPSTR, IP2STR(&info.ip));
+    }
+}
+
 bool peerConnected() {
-    const uint32_t last = lastPeerMs.load();
-    return last != 0 && static_cast<uint32_t>(esp_timer_get_time() / 1000) - last < 3500;
+    uint32_t last = lastPeerMs;
+    return last && static_cast<uint32_t>(esp_timer_get_time() / 1000) - last < 5000;
+}
+bool peerSnapshot(PeerStatus& status) {
+    if (!peerMutex) return false;
+    xSemaphoreTake(peerMutex, portMAX_DELAY);
+    status = remote;
+    xSemaphoreGive(peerMutex);
+    return peerConnected();
 }
 
 void servicePeer() {
     const uint64_t now = esp_timer_get_time();
-    if (!networkConnected()) {
-        if (configured && reconnect.load() && now >= nextConnectionUs) {
-            reconnect = false;
-            nextConnectionUs = now + 3000000;
-            // Some compact C3 boards struggle to transmit authentication frames
-            // at their default output power. Try a reduced legal power after
-            // repeated unanswered requests, then restore the original setting.
-            if (!controller && disconnectReason.load() == WIFI_REASON_AUTH_EXPIRE) {
-                ++authTimeouts;
-                if (authTimeouts == 3 && defaultTxPower > 44) {
-                    if (esp_wifi_set_max_tx_power(44) == ESP_OK) ESP_LOGW(tag, "Retrying C3 Wi-Fi at reduced transmit power");
-                } else if (authTimeouts == 6) {
-                    esp_wifi_set_max_tx_power(defaultTxPower);
-                    authTimeouts = 0;
-                }
-            }
-            if (esp_wifi_connect() != ESP_OK) reconnect = true;
-        }
-        return;
+    if (!connected && reconnect.load() && now >= nextConnection) {
+        reconnect = false;
+        nextConnection = now + 3000000;
+        if (!controller && reason == WIFI_REASON_AUTH_EXPIRE && ++authTimeouts % 3 == 0) esp_wifi_set_max_tx_power((authTimeouts / 3) % 2 ? 44 : defaultTxPower);
+        if (esp_wifi_connect() != ESP_OK) reconnect = true;
     }
-    authTimeouts = 0;
-    if (!peerInitializationAttempted && peerSettings && peerSettings->paired) {
-        peerInitializationAttempted = true;
-        const esp_err_t error = initializePeer(*peerSettings);
-        if (error != ESP_OK) ESP_LOGE(tag, "Encrypted peer initialization failed: %s", esp_err_to_name(error));
+    if (connected) { authTimeouts = 0; offlineSince = now; }
+    if (!controller && !configured && !candidateBusy && !connected && now - lastHop > 500000) {
+        lastHop = now;
+        esp_wifi_set_channel(1 + ((now / 500000) % 13), WIFI_SECOND_CHAN_NONE);
     }
     if (!paired) return;
-    if (controller && now - lastTransmitUs >= 1000000) {
-        lastTransmitUs = now;
-        const Heartbeat frame{heartbeatProtocol, session, ++sequence, ping, {}};
-        esp_now_send(peerMac, reinterpret_cast<const uint8_t*>(&frame), sizeof(frame));
+    if (now - lastTransmit > 700000) {
+        lastTransmit = now;
+        Frame frame;
+        frame.kind = statusMessage;
+        makeStatus(frame.status);
+        send(frame);
     }
-    Heartbeat frame;
-    for (unsigned index = 0; index < 8 && xQueueReceive(incoming, &frame, 0) == pdTRUE; ++index) {
-        if (controller) {
-            if (frame.kind != pong || frame.session != session || frame.sequence != sequence) continue;
-        } else {
-            if (frame.kind != ping || (frame.session == remoteSession && frame.sequence <= remoteSequence)) continue;
-            remoteSession = frame.session;
+    Frame frame;
+    for (unsigned index = 0; index < 5 && xQueueReceive(incoming, &frame, 0) == pdTRUE; ++index) {
+        if (frame.boot == remoteBoot && frame.sequence <= remoteSequence) continue;
+        if (frame.kind == statusMessage) {
+            if (!std::memchr(frame.status.version, 0, sizeof(frame.status.version)) ||
+                !std::memchr(frame.status.target, 0, sizeof(frame.status.target)) ||
+                !std::memchr(frame.status.ssid, 0, sizeof(frame.status.ssid)) ||
+                !std::memchr(frame.status.ip, 0, sizeof(frame.status.ip))) continue;
+            remoteBoot = frame.boot;
             remoteSequence = frame.sequence;
-            frame.kind = pong;
-            if (esp_now_send(peerMac, reinterpret_cast<const uint8_t*>(&frame), sizeof(frame)) != ESP_OK) continue;
+            xSemaphoreTake(peerMutex, portMAX_DELAY);
+            remote = frame.status;
+            xSemaphoreGive(peerMutex);
+            lastPeerMs = now / 1000;
+        } else if (!controller && frame.recipient == boot && frame.boot == remoteBoot && peerConnected()) {
+            remoteSequence = frame.sequence;
+            if (frame.kind == wifiMessage && std::memchr(frame.wifi.ssid, 0, 33) && std::memchr(frame.wifi.password, 0, 64)) {
+                if (!candidateBusy && std::strcmp(frame.wifi.ssid, savedNetwork.ssid) == 0 &&
+                    std::strcmp(frame.wifi.password, savedNetwork.password) == 0 && connected &&
+                    std::memcmp(&frame.wifi.accessPoint, &savedAccessPoint, sizeof(AccessPoint)) == 0) continue;
+                queueWifi(frame.wifi);
+            } else if (frame.kind == permissionMessage && !candidateBusy) {
+                if (allowUpdate.load() != frame.status.allowed) setUpdatePermission(frame.status.allowed);
+            }
         }
-        lastPeerMs = static_cast<uint32_t>(now / 1000);
+    }
+    if (controller && peerConnected()) {
+        PeerStatus status;
+        peerSnapshot(status);
+        if (status.allowed != allowUpdate.load()) {
+            Frame permission;
+            permission.kind = permissionMessage;
+            permission.recipient = status.boot;
+            permission.status.allowed = allowUpdate;
+            send(permission);
+        }
     }
 }
 
+bool queueWifi(const WifiRequest& request) {
+    if (!wifiRequests || updating || candidateBusy.exchange(true)) return false;
+    if (xQueueSend(wifiRequests, &request, 0) != pdTRUE) { candidateBusy = false; return false; }
+    setupState = "Testing Wi-Fi";
+    return true;
+}
+bool wifiSetupBusy() { return candidateBusy; }
+const char* wifiSetupState() { return setupState.load(); }
+
+void serviceWifiSetup() {
+    const uint64_t now = esp_timer_get_time();
+    WifiRequest queued;
+    if (xQueueReceive(wifiRequests, &queued, 0) == pdTRUE) {
+        candidate = queued;
+        std::memset(&queued, 0, sizeof(queued));
+        candidateDeadline = now + 120000000;
+        candidateConnected = false;
+        if (connectTo(candidate.ssid, candidate.password, candidate.accessPoint) != ESP_OK) finishCandidate(false);
+    }
+    if (!candidateBusy) return;
+    if (connected && !candidateConnected) {
+        currentAccessPoint(candidate.accessPoint);
+        candidateConnected = true;
+        setupState = controller ? "Synchronizing C3 Wi-Fi" : "Wi-Fi verified";
+    }
+    if (candidateConnected && connected) {
+        if (!controller || !paired) { finishCandidate(commitWifi(candidate)); return; }
+        PeerStatus status;
+        if (peerSnapshot(status)) {
+            if (status.wifi && std::strcmp(status.ssid, candidate.ssid) == 0 &&
+                std::memcmp(&status.accessPoint, &candidate.accessPoint, sizeof(AccessPoint)) == 0 && !status.busy) {
+                finishCandidate(commitWifi(candidate));
+                return;
+            }
+            if (now - lastConfigTransmit > 1000000) {
+                lastConfigTransmit = now;
+                Frame frame;
+                frame.kind = wifiMessage;
+                frame.recipient = status.boot;
+                frame.wifi = candidate;
+                send(frame);
+            }
+        }
+    }
+    if (now > candidateDeadline) finishCandidate(false);
+}
+
+bool setupHotspot() { return hotspot; }
+void openSetupHotspot() { hotspotRequested = true; }
+void serviceSetupHotspot(const char* password) {
+    if (!controller) return;
+    uint64_t now = esp_timer_get_time();
+    if (hotspotRequested.exchange(false)) hotspotUntil = now + 600000000;
+    const bool recovery = !configured || (!connected && now - offlineSince > 90000000);
+    const bool wanted = recovery || now < hotspotUntil;
+    if (wanted == hotspot.load()) return;
+    if (wanted) {
+        wifi_config_t ap{};
+        std::strcpy(reinterpret_cast<char*>(ap.ap.ssid), deviceName);
+        std::strncpy(reinterpret_cast<char*>(ap.ap.password), password, sizeof(ap.ap.password) - 1);
+        ap.ap.ssid_len = std::strlen(deviceName);
+        ap.ap.authmode = WIFI_AUTH_WPA2_PSK;
+        ap.ap.channel = savedAccessPoint.channel ? savedAccessPoint.channel : 6;
+        ap.ap.max_connection = 2;
+        if (esp_wifi_set_mode(WIFI_MODE_APSTA) == ESP_OK && esp_wifi_set_config(WIFI_IF_AP, &ap) == ESP_OK) {
+            hotspot = true;
+            ESP_LOGI(tag, "Protected setup hotspot open");
+        }
+    } else if (esp_wifi_set_mode(WIFI_MODE_STA) == ESP_OK) { hotspot = false; ESP_LOGI(tag, "Setup hotspot closed"); }
+}
+
 bool synchronizeClock() {
-    if (!networkConnected()) return false;
+    if (!connected) return false;
     if (!sntpStarted) {
         esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
         if (esp_netif_sntp_init(&config) != ESP_OK) return false;
         sntpStarted = true;
     }
     if (std::time(nullptr) >= 1735689600) return true;
-    return esp_netif_sntp_sync_wait(pdMS_TO_TICKS(15000)) == ESP_OK &&
-           std::time(nullptr) >= 1735689600;
+    return esp_netif_sntp_sync_wait(pdMS_TO_TICKS(15000)) == ESP_OK && std::time(nullptr) >= 1735689600;
 }
-
 } // namespace grind

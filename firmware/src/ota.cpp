@@ -4,6 +4,9 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <cstdio>
+#include <cJSON.h>
+#include <mbedtls/sha256.h>
 #include <esp_app_desc.h>
 #include <esp_app_format.h>
 #include <esp_crt_bundle.h>
@@ -26,10 +29,16 @@ constexpr char tag[] = "ota";
 constexpr size_t prefixSize = sizeof(esp_image_header_t) + sizeof(esp_image_segment_header_t) + sizeof(esp_app_desc_t);
 constexpr size_t bufferSize = 4096;
 constexpr int64_t updateTimeoutUs = 180LL * 1000000;
+std::atomic<const char*> state{"Idle"};
+int64_t nextCheck = 0;
+unsigned failures = 0;
 
 struct UpdateRequest {
     Settings settings;
     char minimumVersion[32];
+    char candidate[32]{};
+    char sha256[65]{};
+    bool automatic = false;
 };
 
 struct Transfer {
@@ -52,7 +61,7 @@ bool readExactly(esp_http_client_handle_t client, uint8_t* output, size_t count,
     return count == 0;
 }
 
-bool checkImage(const uint8_t* prefix, const char* minimumVersion) {
+bool checkImage(const uint8_t* prefix, const UpdateRequest& request) {
     esp_image_header_t image{};
     esp_app_desc_t next{};
     std::memcpy(&image, prefix, sizeof(image));
@@ -71,13 +80,59 @@ bool checkImage(const uint8_t* prefix, const char* minimumVersion) {
     }
     const esp_app_desc_t* current = esp_app_get_description();
     if (std::strcmp(next.project_name, current->project_name) != 0 ||
-        !upgradeAllowed(next.version, current->version, minimumVersion,
+        (request.candidate[0] && std::strcmp(next.version, request.candidate) != 0) ||
+        !upgradeAllowed(next.version, current->version, request.minimumVersion,
                         next.secure_version, current->secure_version)) {
         ESP_LOGE(tag, "Wrong project, repeated version or prohibited downgrade");
         return false;
     }
     ESP_LOGI(tag, "Candidate version %s; signature still pending", next.version);
     return true;
+}
+
+bool manifest(UpdateRequest& request) {
+    char url[384];
+    std::snprintf(url, sizeof(url), "%s", request.settings.url);
+    char* filename = std::strrchr(url, '/');
+    if (!filename || filename - url + 15 >= static_cast<int>(sizeof(url))) return false;
+    std::strcpy(filename + 1, "manifest.json");
+    esp_http_client_config_t config{};
+    config.url = url;
+    config.timeout_ms = 10000;
+    config.disable_auto_redirect = true;
+    if (request.settings.ca[0]) config.cert_pem = request.settings.ca;
+    else config.crt_bundle_attach = esp_crt_bundle_attach;
+    Transfer transfer;
+    transfer.client = esp_http_client_init(&config);
+    if (!transfer.client || esp_http_client_open(transfer.client, 0) != ESP_OK) return false;
+    int64_t length = esp_http_client_fetch_headers(transfer.client);
+    if (esp_http_client_get_status_code(transfer.client) != 200 || length < 2 || length > 8192) return false;
+    std::unique_ptr<uint8_t[]> content(new (std::nothrow) uint8_t[length + 1]);
+    if (!content || !readExactly(transfer.client, content.get(), length, esp_timer_get_time() + 15000000)) return false;
+    content[length] = 0;
+    cJSON* root = cJSON_Parse(reinterpret_cast<char*>(content.get()));
+    if (!root) return false;
+    const cJSON* protocol = cJSON_GetObjectItemCaseSensitive(root, "protocol");
+    const cJSON* version = cJSON_GetObjectItemCaseSensitive(root, "version");
+    const cJSON* images = cJSON_GetObjectItemCaseSensitive(root, "images");
+    const cJSON* image = cJSON_GetObjectItemCaseSensitive(images, role);
+    const cJSON* digest = cJSON_GetObjectItemCaseSensitive(image, "sha256");
+    const cJSON* imageVersion = cJSON_GetObjectItemCaseSensitive(image, "version");
+    Version parsed;
+    bool valid = cJSON_IsNumber(protocol) && protocol->valuedouble == linkProtocol &&
+                 cJSON_IsString(version) && std::strlen(version->valuestring) < sizeof(request.candidate) &&
+                 parseVersion(version->valuestring, parsed) && cJSON_IsString(imageVersion) &&
+                 std::strcmp(imageVersion->valuestring, version->valuestring) == 0 &&
+                 cJSON_IsString(digest) && std::strlen(digest->valuestring) == 64;
+    if (valid) {
+        for (const char* p = digest->valuestring; *p; ++p) if (!((*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f'))) valid = false;
+    }
+    if (valid) {
+        std::strcpy(request.candidate, version->valuestring);
+        std::strcpy(request.sha256, digest->valuestring);
+    }
+    cJSON_Delete(root);
+    return valid;
 }
 
 bool download(const UpdateRequest& request) {
@@ -117,7 +172,7 @@ bool download(const UpdateRequest& request) {
     const int64_t deadline = esp_timer_get_time() + updateTimeoutUs;
     std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[bufferSize]);
     if (!buffer || !readExactly(transfer.client, buffer.get(), prefixSize, deadline) ||
-        !checkImage(buffer.get(), request.minimumVersion)) return false;
+        !checkImage(buffer.get(), request)) return false;
     if (!allowUpdate.load()) return false;
 
     esp_err_t error = esp_ota_begin(target, length, &transfer.ota);
@@ -127,6 +182,15 @@ bool download(const UpdateRequest& request) {
     }
     transfer.writing = true;
     if (esp_ota_write(transfer.ota, buffer.get(), prefixSize) != ESP_OK) return false;
+    mbedtls_sha256_context digest;
+    mbedtls_sha256_init(&digest);
+    mbedtls_sha256_starts(&digest, 0);
+    mbedtls_sha256_update(&digest, buffer.get(), prefixSize);
+    struct DigestGuard {
+        mbedtls_sha256_context* context;
+        ~DigestGuard() { mbedtls_sha256_free(context); }
+    } guard{&digest};
+    state = "Downloading";
 
     size_t written = prefixSize;
     unsigned nextProgress = 10;
@@ -143,13 +207,23 @@ bool download(const UpdateRequest& request) {
             return false;
         }
         written += chunk;
+        mbedtls_sha256_update(&digest, buffer.get(), chunk);
         const unsigned progress = written * 100 / static_cast<size_t>(length);
+        updateProgress = progress;
         if (progress >= nextProgress) {
             ESP_LOGI(tag, "Download %u%%", progress);
             nextProgress = (progress / 10 + 1) * 10;
         }
     }
     if (!allowUpdate.load() || !esp_http_client_is_complete_data_received(transfer.client)) return false;
+    unsigned char hash[32];
+    mbedtls_sha256_finish(&digest, hash);
+    char hex[65]{};
+    for (unsigned index = 0; index < 32; ++index) std::snprintf(hex + index * 2, 3, "%02x", hash[index]);
+    if (request.sha256[0] && std::strcmp(hex, request.sha256)) {
+        ESP_LOGE(tag, "Release SHA-256 mismatch");
+        return false;
+    }
 
     // esp_ota_end validates the complete image and its trusted Secure Boot v2 signature.
     error = esp_ota_end(transfer.ota);
@@ -159,7 +233,7 @@ bool download(const UpdateRequest& request) {
         return false;
     }
     xSemaphoreTake(activationMutex, portMAX_DELAY);
-    const bool authorized = allowUpdate.load();
+    const bool authorized = allowUpdate.load() && (!request.candidate[0] || persistTrial(request.candidate));
     error = authorized ? esp_ota_set_boot_partition(target) : ESP_ERR_INVALID_STATE;
     xSemaphoreGive(activationMutex);
     if (error != ESP_OK) {
@@ -170,24 +244,80 @@ bool download(const UpdateRequest& request) {
     return true;
 }
 
+enum class Decision { noUpdate, waitForPeer, install, error };
+Decision automaticCandidate(UpdateRequest& request) {
+    state = "Checking trusted release";
+    if (!synchronizeClock() || !manifest(request)) return Decision::error;
+    if (!allowUpdate.load()) return Decision::noUpdate;
+    if (controller) setUpdateTarget(request.candidate);
+    const char* running = esp_app_get_description()->version;
+    if (!upgradeAllowed(request.candidate, running, request.minimumVersion, 0, 0)) return Decision::noUpdate;
+    char blocked[32];
+    failedRelease(blocked, sizeof(blocked));
+    if (std::strcmp(blocked, request.candidate) == 0) { state = "Failed release blocked"; return Decision::noUpdate; }
+    PeerStatus peer;
+    if (!peerSnapshot(peer) || !peer.healthy || !peer.wifi || !peer.allowed || peer.busy) return Decision::waitForPeer;
+    if (controller) {
+        if (std::strcmp(peer.version, request.candidate) != 0) return Decision::waitForPeer;
+    } else if (std::strcmp(peer.target, request.candidate) != 0) return Decision::waitForPeer;
+    return Decision::install;
+}
+
 void updateTask(void* argument) {
     auto* request = static_cast<UpdateRequest*>(argument);
     forceMotorOff();
-    const bool success = download(*request);
+    bool success = false;
+    Decision decision = request->automatic ? automaticCandidate(*request) : Decision::install;
+    if (decision == Decision::install) {
+        ESP_LOGI(tag, "AUTO_OTA_INSTALL board=%s version=%s", role, request->candidate);
+        success = download(*request);
+    }
+    if (!success) {
+        if (decision == Decision::error || decision == Decision::install) {
+            failures = failures < 5 ? failures + 1 : 5;
+            state = "Update failed; retry scheduled";
+        } else {
+            failures = 0;
+            state = decision == Decision::waitForPeer ? "Waiting for peer update" : "Up to date";
+        }
+        nextCheck = esp_timer_get_time() + (decision == Decision::waitForPeer ? 15000000LL : 30000000LL * (1 << failures));
+    }
     // The configuration copy includes Wi-Fi credentials.
     volatile uint8_t* secret = reinterpret_cast<volatile uint8_t*>(request);
     for (size_t index = 0; index < sizeof(*request); ++index) secret[index] = 0;
     delete request;
     if (success) {
+        state = "Restarting for validation";
         vTaskDelay(pdMS_TO_TICKS(700));
         esp_restart();
     }
-    ESP_LOGW(tag, "Update failed or cancelled; running firmware retained");
+    if (decision == Decision::error || decision == Decision::install) ESP_LOGW(tag, "Update failed or cancelled; running firmware retained");
     updating = false;
     vTaskDelete(nullptr);
 }
 
 } // namespace
+
+const char* otaState() { return state.load(); }
+void initializeAutomaticUpdate() { nextCheck = esp_timer_get_time() + 20000000; }
+
+void serviceAutomaticUpdate(const Settings& settings, const char* minimumVersion) {
+    if (updating || esp_timer_get_time() < nextCheck || !healthyBoot || wifiSetupBusy() || !networkConnected()) return;
+    if (!allowUpdate) { state = "Updates disabled"; if (controller) setUpdateTarget(""); return; }
+    if (!settings.url[0] || !settings.paired || !peerConnected()) return;
+    if (updating.exchange(true)) return;
+    auto* request = new (std::nothrow) UpdateRequest{};
+    if (!request) { updating = false; nextCheck = esp_timer_get_time() + 60000000; return; }
+    request->settings = settings;
+    request->automatic = true;
+    std::snprintf(request->minimumVersion, sizeof(request->minimumVersion), "%s", minimumVersion);
+    if (xTaskCreate(updateTask, "auto_ota", 16384, request, 4, nullptr) != pdPASS) {
+        std::memset(request, 0, sizeof(*request));
+        delete request;
+        updating = false;
+        nextCheck = esp_timer_get_time() + 60000000;
+    }
+}
 
 void startUpdate(const Settings& settings, const char* minimumVersion) {
     if (!allowUpdate.load()) {
