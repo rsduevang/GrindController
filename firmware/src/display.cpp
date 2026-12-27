@@ -166,10 +166,10 @@ void serviceDisplay() {
     const unsigned page = setup ? 2 : (now / 6000000) % 3;
     if (qrPage) { drawSetupQr(); flush(); return; }
     if (page == 0) {
-        text(0, "GrindControllerS3");
+        text(0, "GC-S3");
         text(1, ssid[0] ? ssid : "Wi-Fi disconnected");
         std::snprintf(line, sizeof(line), "IP %s", ip[0] ? ip : "unavailable"); text(2, line);
-        text(4, "GrindControllerC3");
+        text(4, "GC-C3");
         text(5, linked && peer.wifi ? peer.ssid : "Wi-Fi disconnected");
         std::snprintf(line, sizeof(line), "IP %s", linked && peer.wifi ? peer.ip : "unavailable"); text(6, line);
     } else if (page == 1) {
