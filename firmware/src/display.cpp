@@ -16,6 +16,19 @@ uint64_t nextDraw = 0;
 // Original compact 5x7 uppercase glyphs, stored as rows for legibility.
 struct Glyph { char character; uint8_t rows[7]; };
 constexpr Glyph glyphs[] = {
+ {'a',{0,0,14,1,15,17,15}}, {'b',{16,16,30,17,17,17,30}},
+ {'c',{0,0,14,17,16,17,14}}, {'d',{1,1,15,17,17,17,15}},
+ {'e',{0,0,14,17,31,16,14}}, {'f',{6,8,8,28,8,8,8}},
+ {'g',{0,15,17,17,15,1,14}}, {'h',{16,16,30,17,17,17,17}},
+ {'i',{4,0,12,4,4,4,14}}, {'j',{2,0,6,2,2,18,12}},
+ {'k',{16,16,18,20,24,20,18}}, {'l',{12,4,4,4,4,4,14}},
+ {'m',{0,0,26,21,21,21,21}}, {'n',{0,0,30,17,17,17,17}},
+ {'o',{0,0,14,17,17,17,14}}, {'p',{0,30,17,17,30,16,16}},
+ {'q',{0,15,17,17,15,1,1}}, {'r',{0,0,22,25,16,16,16}},
+ {'s',{0,0,15,16,14,1,30}}, {'t',{8,8,28,8,8,9,6}},
+ {'u',{0,0,17,17,17,19,13}}, {'v',{0,0,17,17,17,10,4}},
+ {'w',{0,0,17,21,21,21,10}}, {'x',{0,0,17,10,4,10,17}},
+ {'y',{0,17,17,17,15,1,14}}, {'z',{0,0,31,2,4,8,31}},
  {'A',{14,17,17,31,17,17,17}}, {'B',{30,17,17,30,17,17,30}},
  {'C',{14,17,16,16,16,17,14}}, {'D',{30,17,17,17,17,17,30}},
  {'E',{31,16,16,30,16,16,31}}, {'F',{31,16,16,30,16,16,16}},
@@ -45,7 +58,6 @@ void text(unsigned row, const char* value) {
     for (unsigned column = 0; column < 21; ++column) {
         unsigned index = column + offset;
         char character = index < length ? value[index] : ' ';
-        if (character >= 'a' && character <= 'z') character -= 'a' - 'A';
         for (const auto& glyph : glyphs) {
             if (glyph.character != character) continue;
             for (unsigned y = 0; y < 7; ++y) {
@@ -104,24 +116,28 @@ void serviceDisplay() {
     bool linked = peerSnapshot(peer);
     // Alternate status and browser access details; this screen is independent
     // of the later encoder menu and remains usable without connected scales.
-    if ((now / 7000000) % 2 == 0) {
+    const unsigned page = (now / 6000000) % 3;
+    if (page == 0) {
         text(0, "GrindControllerS3");
         text(1, ssid[0] ? ssid : "Wi-Fi disconnected");
         std::snprintf(line, sizeof(line), "IP %s", ip[0] ? ip : "unavailable"); text(2, line);
-        text(3, "GrindControllerC3");
-        text(4, linked && peer.wifi ? peer.ssid : "Wi-Fi disconnected");
-        std::snprintf(line, sizeof(line), "IP %s", linked && peer.wifi ? peer.ip : "unavailable"); text(5, line);
-        std::snprintf(line, sizeof(line), "OTA %s %u%%", otaState(), updateProgress.load()); text(6, line);
-        std::snprintf(line, sizeof(line), "FW %s OTA %s", esp_app_get_description()->version, allowUpdate ? "Yes" : "No"); text(7, line);
+        text(4, "GrindControllerC3");
+        text(5, linked && peer.wifi ? peer.ssid : "Wi-Fi disconnected");
+        std::snprintf(line, sizeof(line), "IP %s", linked && peer.wifi ? peer.ip : "unavailable"); text(6, line);
+    } else if (page == 1) {
+        text(0, "Firmware updates");
+        std::snprintf(line, sizeof(line), "S3  %s", esp_app_get_description()->version); text(2, line);
+        std::snprintf(line, sizeof(line), "C3  %s", linked ? peer.version : "Disconnected"); text(3, line);
+        text(5, otaState());
+        std::snprintf(line, sizeof(line), "%u%%  Allow OTA: %s", updateProgress.load(), allowUpdate ? "Yes" : "No"); text(7, line);
     } else {
-        text(0, setupHotspot() ? "SETUP GrindControllerS3" : "BROWSER SETUP");
-        text(1, setupHotspot() ? "Wi-Fi GrindControllerS3" : ssid);
-        std::snprintf(line, sizeof(line), "https://%s", setupHotspot() ? "192.168.4.1" : ip); text(2, line);
-        text(3, "USER owner");
-        text(4, "PASSWORD");
-        text(5, setupHotspot() ? setupPassword() : ownerPassword());
-        text(6, "lowercase word-word");
-        text(7, "Trust device TLS cert");
+        text(0, setupHotspot() ? "Wi-Fi setup access" : "Browser access");
+        text(1, setupHotspot() ? "GrindControllerS3" : ssid);
+        text(2, "Open https://");
+        text(3, setupHotspot() ? "192.168.4.1" : ip);
+        text(4, "User: owner");
+        text(6, setupHotspot() ? "Setup password:" : "Browser password:");
+        text(7, setupHotspot() ? setupPassword() : ownerPassword());
     }
     flush();
 }
