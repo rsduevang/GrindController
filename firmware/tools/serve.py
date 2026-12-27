@@ -85,8 +85,11 @@ def main():
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Length", str(image.stat().st_size))
                 self.end_headers()
-                while chunk := file.read(32768):
-                    self.wfile.write(chunk)
+                try:
+                    while chunk := file.read(32768):
+                        self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                    pass
 
     httpd = ThreadingHTTPServer((args.address, args.port), Handler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

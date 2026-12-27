@@ -30,6 +30,8 @@ namespace grind {
 
 std::atomic<bool> allowUpdate{true};
 std::atomic<bool> updating{false};
+std::atomic<bool> healthyBoot{false};
+std::atomic<unsigned> updateProgress{0};
 SemaphoreHandle_t activationMutex = nullptr;
 
 void forceMotorOff() {
@@ -49,6 +51,9 @@ constexpr int64_t provisionHoldUs = 6000000;
 Settings settings;
 AccessPoint preferredAccessPoint;
 nvs_handle_t storage;
+SemaphoreHandle_t settingsMutex = nullptr;
+char targetVersion[32]{};
+char blockedVersion[32]{};
 char minimumVersion[32] = "0.0.0";
 char serialLine[4096];
 size_t serialLength = 0;
@@ -86,6 +91,18 @@ esp_err_t loadSettings() {
         ESP_LOGW(tag, "Invalid preferred access point; falling back to automatic selection");
         preferredAccessPoint = AccessPoint{};
     }
+    WifiRequest network{};
+    size = sizeof(network);
+    error = nvs_get_blob(storage, "wifi_state", &network, &size);
+    if (error == ESP_OK) {
+        if (size != sizeof(network) || !std::memchr(network.ssid, 0, sizeof(network.ssid)) ||
+            !std::memchr(network.password, 0, sizeof(network.password)) || network.accessPoint.channel > 13 ||
+            (network.accessPoint.channel && (network.accessPoint.address[0] & 1))) return ESP_ERR_INVALID_STATE;
+        std::memcpy(settings.ssid, network.ssid, sizeof(settings.ssid));
+        std::memcpy(settings.password, network.password, sizeof(settings.password));
+        preferredAccessPoint = network.accessPoint;
+        wipe(&network, sizeof(network));
+    } else if (error != ESP_ERR_NVS_NOT_FOUND) return error;
     size = sizeof(minimumVersion);
     error = nvs_get_str(storage, "version_floor", minimumVersion, &size);
     if (error == ESP_ERR_NVS_NOT_FOUND) std::strcpy(minimumVersion, "0.0.0");
@@ -93,6 +110,17 @@ esp_err_t loadSettings() {
     Version version;
     if (!parseVersion(minimumVersion, version)) return ESP_ERR_INVALID_STATE;
     allowUpdate = settings.allowUpdate;
+    size = sizeof(blockedVersion);
+    if (nvs_get_str(storage, "failed_release", blockedVersion, &size) != ESP_OK) blockedVersion[0] = 0;
+    char trial[32]{};
+    size = sizeof(trial);
+    if (nvs_get_str(storage, "trial_release", trial, &size) == ESP_OK &&
+        std::strcmp(trial, esp_app_get_description()->version) != 0) {
+        std::strncpy(blockedVersion, trial, sizeof(blockedVersion) - 1);
+        nvs_set_str(storage, "failed_release", blockedVersion);
+        nvs_erase_key(storage, "trial_release");
+        nvs_commit(storage);
+    }
     return ESP_OK;
 }
 
@@ -121,12 +149,12 @@ void report() {
     const auto* partition = esp_ota_get_running_partition();
     AccessPoint actual{};
     currentAccessPoint(actual);
-    ESP_LOGI(tag, "STATUS board=%s version=%s slot=%s wifi=%s peer=%s allow_ota=%s updating=%s provision=%s name=%s ap_channel=%u ap_bssid=%02x:%02x:%02x:%02x:%02x:%02x",
+    ESP_LOGI(tag, "STATUS board=%s version=%s slot=%s wifi=%s peer=%s allow_ota=%s updating=%s provision=%s name=%s ap_channel=%u ap_bssid=%02x:%02x:%02x:%02x:%02x:%02x update_screen=%s",
              role, app->version, partition ? partition->label : "unknown",
              networkConnected() ? "online" : "offline", peerConnected() ? "online" : "offline",
              allowUpdate.load() ? "yes" : "no", updating.load() ? "yes" : "no",
              esp_timer_get_time() < provisionUntil ? "open" : "closed", deviceName, actual.channel,
-             actual.address[0], actual.address[1], actual.address[2], actual.address[3], actual.address[4], actual.address[5]);
+             actual.address[0], actual.address[1], actual.address[2], actual.address[3], actual.address[4], actual.address[5], updateScreenActive() ? "yes" : "no");
 }
 
 bool readText(cJSON* root, const char* field, char* output, size_t capacity, bool optional = false) {
@@ -179,7 +207,9 @@ bool provision(cJSON* root) {
         if (!candidate.paired) { wipe(&candidate, sizeof(candidate)); return false; }
     }
     const esp_err_t erased = nvs_erase_key(storage, "wifi_ap");
-    const bool saved = (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) && saveSettings(candidate);
+    const esp_err_t networkErased = nvs_erase_key(storage, "wifi_state");
+    const bool saved = (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) &&
+                       (networkErased == ESP_OK || networkErased == ESP_ERR_NVS_NOT_FOUND) && saveSettings(candidate);
     wipe(&candidate, sizeof(candidate));
     if (!saved) return false;
     auto* time = cJSON_GetObjectItemCaseSensitive(root, "time");
@@ -206,6 +236,7 @@ bool saveAccessPoint(cJSON* root) {
 
 void processLine() {
     if (std::strcmp(serialLine, "status") == 0) { report(); return; }
+    if (std::strcmp(serialLine, "owner") == 0) { ownerCredentials(); return; }
     if (!operating || esp_timer_get_time() >= provisionUntil) {
         ESP_LOGW(tag, "Physical provisioning window required");
         return;
@@ -297,7 +328,7 @@ bool validatePending(bool healthy) {
         return healthy;
     }
     ESP_LOGI(tag, "OTA_PENDING_VERIFY");
-    const int64_t deadline = esp_timer_get_time() + 45000000;
+    const int64_t deadline = esp_timer_get_time() + 90000000;
     while (healthy && esp_timer_get_time() < deadline) {
         servicePeer();
         if (networkConnected() && (!settings.paired || peerConnected())) break;
@@ -309,24 +340,88 @@ bool validatePending(bool healthy) {
         esp_ota_mark_app_invalid_rollback_and_reboot();
         return false;
     }
+    if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return false;
     std::strncpy(minimumVersion, esp_app_get_description()->version, sizeof(minimumVersion) - 1);
     if (nvs_set_str(storage, "version_floor", minimumVersion) != ESP_OK || nvs_commit(storage) != ESP_OK) {
         ESP_LOGE(tag, "Cannot store version floor; rolling back");
         esp_ota_mark_app_invalid_rollback_and_reboot();
         return false;
     }
-    if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) return false;
+    nvs_erase_key(storage, "trial_release");
+    nvs_commit(storage);
     ESP_LOGI(tag, "OTA_SELF_TEST_PASS; image marked valid");
     return true;
 }
 
 } // namespace
+
+Settings settingsSnapshot() {
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    Settings copy = settings;
+    xSemaphoreGive(settingsMutex);
+    return copy;
+}
+
+bool commitWifi(const WifiRequest& request) {
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    Settings next = settings;
+    std::memcpy(next.ssid, request.ssid, sizeof(next.ssid));
+    std::memcpy(next.password, request.password, sizeof(next.password));
+    // One journalled NVS record commits the SSID, password and AP together.
+    // Other settings and the per-installation pair keys keep their existing layout.
+    bool saved = nvs_set_blob(storage, "wifi_state", &request, sizeof(request)) == ESP_OK && nvs_commit(storage) == ESP_OK;
+    if (saved) { settings = next; preferredAccessPoint = request.accessPoint; }
+    std::memset(next.password, 0, sizeof(next.password));
+    xSemaphoreGive(settingsMutex);
+    return saved;
+}
+
+bool setUpdatePermission(bool enabled) {
+    xSemaphoreTake(activationMutex, portMAX_DELAY);
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    const bool previous = settings.allowUpdate;
+    if (!enabled) allowUpdate = false;
+    settings.allowUpdate = enabled;
+    bool saved = saveSettings(settings);
+    if (!saved) settings.allowUpdate = previous;
+    allowUpdate = saved && enabled;
+    xSemaphoreGive(settingsMutex);
+    xSemaphoreGive(activationMutex);
+    return saved;
+}
+
+void setUpdateTarget(const char* version) {
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    std::snprintf(targetVersion, sizeof(targetVersion), "%s", version);
+    xSemaphoreGive(settingsMutex);
+}
+
+void updateTarget(char* output, size_t capacity) {
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    std::snprintf(output, capacity, "%s", targetVersion);
+    xSemaphoreGive(settingsMutex);
+}
+
+bool persistTrial(const char* version) {
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    bool saved = nvs_set_str(storage, "trial_release", version) == ESP_OK && nvs_commit(storage) == ESP_OK;
+    xSemaphoreGive(settingsMutex);
+    return saved;
+}
+
+void failedRelease(char* output, size_t capacity) {
+    xSemaphoreTake(settingsMutex, portMAX_DELAY);
+    std::snprintf(output, capacity, "%s", blockedVersion);
+    xSemaphoreGive(settingsMutex);
+}
+
 } // namespace grind
 
 extern "C" void app_main() {
     using namespace grind;
     forceMotorOff();
     activationMutex = xSemaphoreCreateMutex();
+    settingsMutex = xSemaphoreCreateMutex();
     gpio_config_t button{};
     button.pin_bit_mask = 1ULL << bootPin;
     button.mode = GPIO_MODE_INPUT;
@@ -339,18 +434,24 @@ extern "C" void app_main() {
     if (serialReady) usb_serial_jtag_vfs_use_driver();
     ESP_LOGI(tag, "Controller startup, USB console %s", serialReady ? "ready" : "failed");
     esp_err_t error = loadSettings();
-    bool healthy = activationMutex && serialReady && error == ESP_OK && localSelfTest();
+    bool healthy = activationMutex && settingsMutex && serialReady && error == ESP_OK && localSelfTest();
     if (healthy) {
         error = startNetwork(settings, preferredAccessPoint);
         healthy = error == ESP_OK;
     }
     ESP_LOGI(tag, "SELF_TEST %s", healthy ? "PASS" : "FAIL");
     operating = validatePending(healthy);
+    healthyBoot = operating;
+    initializeAutomaticUpdate();
+    if (operating && controller) {
+        startDisplay();
+        if (startOwnerInterface() != ESP_OK) ESP_LOGE(tag, "Owner HTTPS interface could not start");
+    }
     uint8_t mac[6]{};
     esp_read_mac(mac, ESP_MAC_WIFI_STA);
     ESP_LOGI(tag, "GrindController %s %s, MAC %02x:%02x:%02x:%02x:%02x:%02x", role,
              esp_app_get_description()->version, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    ESP_LOGI(tag, "Hold BOOT 2-5s for OTA or 6s+ for USB provisioning; release to act");
+    ESP_LOGI(tag, "Automatic OTA enabled when permission is Yes; physical buttons are optional recovery controls");
     int64_t nextReport = 0;
     while (true) {
         const int64_t now = esp_timer_get_time();
@@ -358,6 +459,11 @@ extern "C" void app_main() {
         if (serialReady) serviceSerial();
         serviceButton(now);
         servicePeer();
+        if (operating) {
+            serviceWifiSetup();
+            if (controller) { serviceOwnerInterface(); serviceDisplay(); }
+            serviceAutomaticUpdate(settingsSnapshot(), minimumVersion);
+        }
         if (now >= nextReport) { report(); nextReport = now + 5000000; }
         vTaskDelay(pdMS_TO_TICKS(20));
     }
