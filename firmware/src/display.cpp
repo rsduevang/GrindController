@@ -162,8 +162,9 @@ void serviceDisplay() {
     // Keep the QR still for 20 seconds to allow camera focus, followed by ten
     // seconds each of hotspot details and sign-in details.
     const uint64_t setupPhase = setup ? (now - setupScreenSince) % 40000000 : 0;
-    const bool qrPage = setup && setupQrReady && setupPhase < 20000000;
-    const unsigned page = setup ? 2 : (now / 6000000) % 3;
+    const bool pinned = updateScreenActive();
+    const bool qrPage = !pinned && setup && setupQrReady && setupPhase < 20000000;
+    const unsigned page = pinned ? 1 : setup ? 2 : (now / 6000000) % 3;
     if (qrPage) { drawSetupQr(); flush(); return; }
     if (page == 0) {
         text(0, "GC-S3");
@@ -173,11 +174,17 @@ void serviceDisplay() {
         text(5, linked && peer.wifi ? peer.ssid : "Wi-Fi disconnected");
         std::snprintf(line, sizeof(line), "IP %s", linked && peer.wifi ? peer.ip : "unavailable"); text(6, line);
     } else if (page == 1) {
-        text(0, "Firmware updates");
-        std::snprintf(line, sizeof(line), "S3  %s", esp_app_get_description()->version); text(2, line);
-        std::snprintf(line, sizeof(line), "C3  %s", linked ? peer.version : "Disconnected"); text(3, line);
+        text(0, pinned ? "Updating firmware" : "Firmware updates");
+        std::snprintf(line, sizeof(line), "GC-S3  %s", esp_app_get_description()->version); text(2, line);
+        std::snprintf(line, sizeof(line), "GC-C3  %s", linked ? peer.version : "Disconnected"); text(3, line);
         text(5, otaState());
-        std::snprintf(line, sizeof(line), "%u%%  Allow OTA: %s", updateProgress.load(), allowUpdate ? "Yes" : "No"); text(7, line);
+        if (pinned) {
+            char target[32]; updateTarget(target, sizeof(target));
+            if (!linked) std::snprintf(line, sizeof(line), "GC-C3 reconnecting");
+            else if (std::strcmp(peer.version, target)) std::snprintf(line, sizeof(line), "%s", peer.busy ? "GC-C3 updating" : "Waiting for GC-C3");
+            else std::snprintf(line, sizeof(line), "GC-S3 %u%%", updateProgress.load());
+        } else std::snprintf(line, sizeof(line), "%u%%  Allow OTA: %s", updateProgress.load(), allowUpdate ? "Yes" : "No");
+        text(7, line);
     } else {
         if (setup && setupPhase < 30000000) {
             text(0, "Join setup Wi-Fi");

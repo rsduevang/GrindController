@@ -231,6 +231,7 @@ esp_err_t status(httpd_req_t* request) {
     cJSON_AddBoolToObject(result, "hotspot", setupHotspot());
     cJSON_AddStringToObject(result, "setup", wifiSetupState());
     cJSON_AddStringToObject(result, "ota", otaState());
+    cJSON_AddBoolToObject(result, "update_screen", updateScreenActive());
     cJSON_AddNumberToObject(result, "progress", updateProgress);
     cJSON* remote = cJSON_AddObjectToObject(result, "peer");
     cJSON_AddStringToObject(remote, "ssid", peer.ssid);

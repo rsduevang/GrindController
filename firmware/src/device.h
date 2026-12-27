@@ -96,6 +96,7 @@ void serviceSetupHotspot(const char* password);
 void serviceAutomaticUpdate(const Settings& settings, const char* minimumVersion);
 void initializeAutomaticUpdate();
 const char* otaState();
+bool updateScreenActive();
 esp_err_t startOwnerInterface();
 void serviceOwnerInterface();
 void ownerCredentials();

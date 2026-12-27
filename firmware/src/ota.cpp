@@ -30,6 +30,7 @@ constexpr size_t prefixSize = sizeof(esp_image_header_t) + sizeof(esp_image_segm
 constexpr size_t bufferSize = 4096;
 constexpr int64_t updateTimeoutUs = 180LL * 1000000;
 std::atomic<const char*> state{"Idle"};
+std::atomic<bool> displayUpdate{false};
 int64_t nextCheck = 0;
 unsigned failures = 0;
 
@@ -244,17 +245,20 @@ bool download(const UpdateRequest& request) {
     return true;
 }
 
-enum class Decision { noUpdate, waitForPeer, install, error };
+enum class Decision { noUpdate, waitForPeer, install, error, blocked };
 Decision automaticCandidate(UpdateRequest& request) {
     state = "Checking trusted release";
     if (!synchronizeClock() || !manifest(request)) return Decision::error;
     if (!allowUpdate.load()) return Decision::noUpdate;
     if (controller) setUpdateTarget(request.candidate);
     const char* running = esp_app_get_description()->version;
-    if (!upgradeAllowed(request.candidate, running, request.minimumVersion, 0, 0)) return Decision::noUpdate;
+    if (!upgradeAllowed(request.candidate, running, request.minimumVersion, 0, 0)) { displayUpdate = false; return Decision::noUpdate; }
     char blocked[32];
     failedRelease(blocked, sizeof(blocked));
-    if (std::strcmp(blocked, request.candidate) == 0) { state = "Failed release blocked"; return Decision::noUpdate; }
+    if (std::strcmp(blocked, request.candidate) == 0) { displayUpdate = false; state = "Failed release blocked"; return Decision::blocked; }
+    // Keep the paired update page pinned between checks, peer restarts and
+    // bounded retry delays. A worker finishing is not the end of the update.
+    displayUpdate = true;
     PeerStatus peer;
     if (!peerSnapshot(peer) || !peer.healthy || !peer.wifi || !peer.allowed || peer.busy) return Decision::waitForPeer;
     if (controller) {
@@ -278,7 +282,8 @@ void updateTask(void* argument) {
             state = "Update failed; retry scheduled";
         } else {
             failures = 0;
-            state = decision == Decision::waitForPeer ? "Waiting for peer update" : "Up to date";
+            state = decision == Decision::waitForPeer ? "Waiting for peer update" :
+                    decision == Decision::blocked ? "Failed release blocked" : "Up to date";
         }
         nextCheck = esp_timer_get_time() + (decision == Decision::waitForPeer ? 15000000LL : 30000000LL * (1 << failures));
     }
@@ -299,11 +304,12 @@ void updateTask(void* argument) {
 } // namespace
 
 const char* otaState() { return state.load(); }
+bool updateScreenActive() { return controller && allowUpdate.load() && displayUpdate.load(); }
 void initializeAutomaticUpdate() { nextCheck = esp_timer_get_time() + 20000000; }
 
 void serviceAutomaticUpdate(const Settings& settings, const char* minimumVersion) {
     if (updating || esp_timer_get_time() < nextCheck || !healthyBoot || wifiSetupBusy() || !networkConnected()) return;
-    if (!allowUpdate) { state = "Updates disabled"; if (controller) setUpdateTarget(""); return; }
+    if (!allowUpdate) { displayUpdate = false; state = "Updates disabled"; if (controller) setUpdateTarget(""); return; }
     if (!settings.url[0] || !settings.paired || !peerConnected()) return;
     if (updating.exchange(true)) return;
     auto* request = new (std::nothrow) UpdateRequest{};

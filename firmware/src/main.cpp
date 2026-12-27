@@ -149,12 +149,12 @@ void report() {
     const auto* partition = esp_ota_get_running_partition();
     AccessPoint actual{};
     currentAccessPoint(actual);
-    ESP_LOGI(tag, "STATUS board=%s version=%s slot=%s wifi=%s peer=%s allow_ota=%s updating=%s provision=%s name=%s ap_channel=%u ap_bssid=%02x:%02x:%02x:%02x:%02x:%02x",
+    ESP_LOGI(tag, "STATUS board=%s version=%s slot=%s wifi=%s peer=%s allow_ota=%s updating=%s provision=%s name=%s ap_channel=%u ap_bssid=%02x:%02x:%02x:%02x:%02x:%02x update_screen=%s",
              role, app->version, partition ? partition->label : "unknown",
              networkConnected() ? "online" : "offline", peerConnected() ? "online" : "offline",
              allowUpdate.load() ? "yes" : "no", updating.load() ? "yes" : "no",
              esp_timer_get_time() < provisionUntil ? "open" : "closed", deviceName, actual.channel,
-             actual.address[0], actual.address[1], actual.address[2], actual.address[3], actual.address[4], actual.address[5]);
+             actual.address[0], actual.address[1], actual.address[2], actual.address[3], actual.address[4], actual.address[5], updateScreenActive() ? "yes" : "no");
 }
 
 bool readText(cJSON* root, const char* field, char* output, size_t capacity, bool optional = false) {
