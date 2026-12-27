@@ -10,7 +10,9 @@
 #include <esp_random.h>
 #include <esp_timer.h>
 #include <mbedtls/base64.h>
+extern "C" {
 #include <mbedtls/constant_time.h>
+}
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
 #include <nvs.h>

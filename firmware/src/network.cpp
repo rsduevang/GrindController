@@ -14,7 +14,9 @@
 #include <esp_wifi.h>
 #include <freertos/queue.h>
 #include <mbedtls/md.h>
+extern "C" {
 #include <mbedtls/constant_time.h>
+}
 
 namespace grind {
 namespace {
