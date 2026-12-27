@@ -91,7 +91,7 @@ void flush() {
 
 void drawSetupQr() {
     text(0, "Join Wi-Fi");
-    text(1, "first, then");
+    text(1, "first then");
     text(2, "scan login");
     text(5, "Next page:");
     text(6, "setup IP");
