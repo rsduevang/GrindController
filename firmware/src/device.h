@@ -86,6 +86,7 @@ void failedRelease(char* output, size_t capacity);
 bool peerSnapshot(PeerStatus& status);
 void networkIdentity(char* ssid, size_t ssidCapacity, char* ip, size_t ipCapacity);
 bool queueWifi(const WifiRequest& request);
+bool queueNetworkReset();
 void serviceWifiSetup();
 bool wifiSetupBusy();
 const char* wifiSetupState();

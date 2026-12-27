@@ -91,6 +91,18 @@ esp_err_t loadSettings() {
         ESP_LOGW(tag, "Invalid preferred access point; falling back to automatic selection");
         preferredAccessPoint = AccessPoint{};
     }
+    WifiRequest network{};
+    size = sizeof(network);
+    error = nvs_get_blob(storage, "wifi_state", &network, &size);
+    if (error == ESP_OK) {
+        if (size != sizeof(network) || !std::memchr(network.ssid, 0, sizeof(network.ssid)) ||
+            !std::memchr(network.password, 0, sizeof(network.password)) || network.accessPoint.channel > 13 ||
+            (network.accessPoint.channel && (network.accessPoint.address[0] & 1))) return ESP_ERR_INVALID_STATE;
+        std::memcpy(settings.ssid, network.ssid, sizeof(settings.ssid));
+        std::memcpy(settings.password, network.password, sizeof(settings.password));
+        preferredAccessPoint = network.accessPoint;
+        wipe(&network, sizeof(network));
+    } else if (error != ESP_ERR_NVS_NOT_FOUND) return error;
     size = sizeof(minimumVersion);
     error = nvs_get_str(storage, "version_floor", minimumVersion, &size);
     if (error == ESP_ERR_NVS_NOT_FOUND) std::strcpy(minimumVersion, "0.0.0");
@@ -195,7 +207,9 @@ bool provision(cJSON* root) {
         if (!candidate.paired) { wipe(&candidate, sizeof(candidate)); return false; }
     }
     const esp_err_t erased = nvs_erase_key(storage, "wifi_ap");
-    const bool saved = (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) && saveSettings(candidate);
+    const esp_err_t networkErased = nvs_erase_key(storage, "wifi_state");
+    const bool saved = (erased == ESP_OK || erased == ESP_ERR_NVS_NOT_FOUND) &&
+                       (networkErased == ESP_OK || networkErased == ESP_ERR_NVS_NOT_FOUND) && saveSettings(candidate);
     wipe(&candidate, sizeof(candidate));
     if (!saved) return false;
     auto* time = cJSON_GetObjectItemCaseSensitive(root, "time");
@@ -353,9 +367,9 @@ bool commitWifi(const WifiRequest& request) {
     Settings next = settings;
     std::memcpy(next.ssid, request.ssid, sizeof(next.ssid));
     std::memcpy(next.password, request.password, sizeof(next.password));
-    // Both records remain journalled in NVS; the settings blob is the credential
-    // commit point. Failed candidate connections never call this function.
-    bool saved = nvs_set_blob(storage, "wifi_ap", &request.accessPoint, sizeof(request.accessPoint)) == ESP_OK && saveSettings(next);
+    // One journalled NVS record commits the SSID, password and AP together.
+    // Other settings and the per-installation pair keys keep their existing layout.
+    bool saved = nvs_set_blob(storage, "wifi_state", &request, sizeof(request)) == ESP_OK && nvs_commit(storage) == ESP_OK;
     if (saved) { settings = next; preferredAccessPoint = request.accessPoint; }
     std::memset(next.password, 0, sizeof(next.password));
     xSemaphoreGive(settingsMutex);

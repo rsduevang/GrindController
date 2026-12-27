@@ -144,10 +144,12 @@ body{font-family:system-ui;max-width:740px;margin:40px auto;padding:0 20px;backg
 <h1>GrindController</h1><section><h2>Connection status</h2><pre id="status">Connecting…</pre></section>
 <section><h2>Wi-Fi</h2><form id="wifi"><label>Network name<input name="ssid" maxlength="32" required autocomplete="off"></label><label>Network password<input name="password" type="password" minlength="8" maxlength="63" required autocomplete="new-password"></label><button>Connect both boards</button></form><p>Both connections are tested before replacing the S3's saved network. If setup fails, its previous connection is restored.</p><button id="setup">Open protected setup hotspot for 10 minutes</button></section>
 <section><h2>Firmware updates</h2><label>Allow Firmware Update <select id="permission"><option value="yes">Yes</option><option value="no">No</option></select></label><p>Updates install automatically while idle. The water scale updates first, followed by the controller after the scale reconnects.</p></section><p id="notice" role="status"></p>
+<section><h2>Wi-Fi recovery</h2><button id="reset-wifi">Reset paired Wi-Fi setup</button><p>This clears only the saved Wi-Fi connection on both boards. The paired identity, browser passwords and firmware remain stored. Join the protected setup hotspot to configure Wi-Fi again.</p></section>
 <script>
 const notice=document.querySelector('#notice');async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Grind-Request':'1'},body:JSON.stringify(body)});const text=await r.text();notice.textContent=text;if(!r.ok)throw Error(text)}
 document.querySelector('#wifi').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await post('/api/wifi',{ssid:f.ssid.value,password:f.password.value});f.password.value=''}catch(e){notice.textContent=e.message}};
 document.querySelector('#setup').onclick=()=>post('/api/setup',{}).catch(e=>notice.textContent=e.message);
+document.querySelector('#reset-wifi').onclick=()=>{if(confirm('Clear the saved Wi-Fi connection on both boards? You will need to join the protected setup hotspot.'))post('/api/reset-wifi',{confirm:'reset paired wifi'}).catch(e=>notice.textContent=e.message)};
 document.querySelector('#permission').onchange=e=>post('/api/permission',{allow:e.target.value==='yes'}).catch(e=>notice.textContent=e.message);
 async function refresh(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw Error('Sign-in required');const s=await r.json();document.querySelector('#status').textContent=`GrindControllerS3\nWi-Fi: ${s.ssid||'Disconnected'}\nIP: ${s.ip||'Unavailable'}\nVersion: ${s.version}\n\nGrindControllerC3\nWi-Fi: ${s.peer_online?s.peer.ssid:'Disconnected'}\nIP: ${s.peer_online?s.peer.ip:'Unavailable'}\nVersion: ${s.peer.version||'Unknown'}\n\n${s.setup}\nOTA: ${s.ota} (${s.progress}%)`;if(document.activeElement.id!=='permission')document.querySelector('#permission').value=s.allow?'yes':'no'}catch(e){document.querySelector('#status').textContent=e.message}}refresh();setInterval(refresh,3000);
 </script></html>)HTML";
@@ -217,6 +219,9 @@ esp_err_t change(httpd_req_t* request) {
     } else if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/setup") == 0) {
         openSetupHotspot();
         accepted = true;
+    } else if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/reset-wifi") == 0) {
+        cJSON* confirmation = cJSON_GetObjectItemCaseSensitive(parsed, "confirm");
+        accepted = cJSON_IsString(confirmation) && std::strcmp(confirmation->valuestring, "reset paired wifi") == 0 && queueNetworkReset();
     } else if (cJSON_IsObject(parsed) && std::strcmp(request->uri, "/api/wifi") == 0) {
         cJSON* ssid = cJSON_GetObjectItemCaseSensitive(parsed, "ssid");
         cJSON* password = cJSON_GetObjectItemCaseSensitive(parsed, "password");
@@ -282,7 +287,7 @@ esp_err_t startOwnerInterface() {
     httpd_uri_t information{};
     information.uri = "/api/status"; information.method = HTTP_GET; information.handler = status;
     httpd_register_uri_handler(server, &information);
-    for (const char* path : {"/api/wifi", "/api/permission", "/api/setup"}) {
+    for (const char* path : {"/api/wifi", "/api/permission", "/api/setup", "/api/reset-wifi"}) {
         httpd_uri_t endpoint{};
         endpoint.uri = path; endpoint.method = HTTP_POST; endpoint.handler = change;
         httpd_register_uri_handler(server, &endpoint);

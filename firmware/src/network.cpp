@@ -22,7 +22,7 @@ namespace grind {
 namespace {
 constexpr char tag[] = "network";
 constexpr uint32_t magic = 0x47434f02;
-enum Kind : uint8_t { statusMessage = 1, wifiMessage = 2, permissionMessage = 3 };
+enum Kind : uint8_t { statusMessage = 1, wifiMessage = 2, permissionMessage = 3, resetMessage = 4, resetAck = 5 };
 struct Frame {
     uint32_t magic, boot, sequence, recipient;
     uint16_t protocol;
@@ -37,6 +37,7 @@ struct Frame {
 static_assert(sizeof(Frame) <= 250, "ESP-NOW frame exceeds v1 MTU");
 std::atomic<bool> connected{false}, reconnect{false}, candidateBusy{false}, hotspot{false};
 std::atomic<bool> hotspotRequested{false};
+std::atomic<bool> resetRequested{false};
 std::atomic<unsigned> reason{0};
 std::atomic<uint32_t> lastPeerMs{0};
 std::atomic<const char*> setupState{"Idle"};
@@ -53,6 +54,9 @@ uint8_t messageKey[16]{};
 uint32_t boot = 0, sequence = 0, remoteBoot = 0, remoteSequence = 0;
 uint64_t lastTransmit = 0, nextConnection = 0, lastHop = 0, offlineSince = 0;
 uint64_t candidateDeadline = 0, lastConfigTransmit = 0, hotspotUntil = 0;
+uint64_t resetDeadline = 0, lastResetTransmit = 0;
+uint32_t resetId = 0;
+bool resetAcknowledged = false;
 WifiRequest candidate;
 bool candidateConnected = false;
 unsigned authTimeouts = 0;
@@ -149,6 +153,23 @@ void finishCandidate(bool success) {
     candidateBusy = false;
     candidateConnected = false;
     eraseSecret(&candidate, sizeof(candidate));
+}
+
+bool clearNetwork() {
+    WifiRequest empty{};
+    if (!commitWifi(empty)) return false;
+    eraseSecret(savedNetwork.ssid, sizeof(savedNetwork.ssid));
+    eraseSecret(savedNetwork.password, sizeof(savedNetwork.password));
+    savedAccessPoint = AccessPoint{};
+    configured = false;
+    switching = true;
+    esp_wifi_disconnect();
+    switching = false;
+    connected = false;
+    reconnect = false;
+    offlineSince = esp_timer_get_time();
+    setupState = "Wi-Fi cleared; join the protected setup hotspot";
+    return true;
 }
 } // namespace
 
@@ -263,14 +284,24 @@ void servicePeer() {
             remote = frame.status;
             xSemaphoreGive(peerMutex);
             if (frame.recipient == boot) lastPeerMs = now / 1000;
-        } else if (!controller && frame.recipient == boot && frame.boot == remoteBoot && peerConnected()) {
+        } else if (frame.recipient == boot && frame.boot == remoteBoot && peerConnected()) {
             remoteSequence = frame.sequence;
-            if (frame.kind == wifiMessage && std::memchr(frame.wifi.ssid, 0, 33) && std::memchr(frame.wifi.password, 0, 64)) {
+            if (controller && frame.kind == resetAck && resetId && frame.wifi.id == resetId) {
+                resetAcknowledged = true;
+            } else if (!controller && frame.kind == resetMessage && !candidateBusy && !updating) {
+                if (clearNetwork()) {
+                    Frame ack;
+                    ack.kind = resetAck;
+                    ack.recipient = remoteBoot;
+                    ack.wifi.id = frame.wifi.id;
+                    send(ack);
+                }
+            } else if (!controller && frame.kind == wifiMessage && std::memchr(frame.wifi.ssid, 0, 33) && std::memchr(frame.wifi.password, 0, 64)) {
                 if (!candidateBusy && std::strcmp(frame.wifi.ssid, savedNetwork.ssid) == 0 &&
                     std::strcmp(frame.wifi.password, savedNetwork.password) == 0 && connected &&
                     std::memcmp(&frame.wifi.accessPoint, &savedAccessPoint, sizeof(AccessPoint)) == 0) continue;
                 queueWifi(frame.wifi);
-            } else if (frame.kind == permissionMessage && !candidateBusy) {
+            } else if (!controller && frame.kind == permissionMessage && !candidateBusy) {
                 if (allowUpdate.load() != frame.status.allowed) setUpdatePermission(frame.status.allowed);
             }
         }
@@ -297,8 +328,42 @@ bool queueWifi(const WifiRequest& request) {
 bool wifiSetupBusy() { return candidateBusy; }
 const char* wifiSetupState() { return setupState.load(); }
 
+bool queueNetworkReset() {
+    if (!controller || updating || !peerConnected() || candidateBusy.exchange(true)) return false;
+    resetRequested = true;
+    setupState = "Resetting paired Wi-Fi";
+    return true;
+}
+
 void serviceWifiSetup() {
     const uint64_t now = esp_timer_get_time();
+    if (resetRequested.exchange(false)) {
+        resetId = esp_random() | 1;
+        resetDeadline = now + 15000000;
+        resetAcknowledged = false;
+    }
+    if (resetId) {
+        PeerStatus status;
+        bool linked = peerSnapshot(status);
+        if (resetAcknowledged || (linked && !status.wifi && !status.ssid[0])) {
+            const bool cleared = clearNetwork();
+            if (!cleared) setupState = "Could not save S3 Wi-Fi reset";
+            resetId = 0;
+            candidateBusy = false;
+        } else if (now >= resetDeadline) {
+            setupState = "C3 reset unconfirmed; S3 Wi-Fi retained";
+            resetId = 0;
+            candidateBusy = false;
+        } else if (linked && now - lastResetTransmit >= 500000) {
+            lastResetTransmit = now;
+            Frame frame;
+            frame.kind = resetMessage;
+            frame.recipient = status.boot;
+            frame.wifi.id = resetId;
+            send(frame);
+        }
+        return;
+    }
     WifiRequest queued;
     if (xQueueReceive(wifiRequests, &queued, 0) == pdTRUE) {
         candidate = queued;
