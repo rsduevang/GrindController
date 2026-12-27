@@ -1,14 +1,17 @@
 #include "device.h"
+#include "ui.h"
 #include "vendor/password_words.h"
 
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <new>
 #include <cJSON.h>
 #include <esp_app_desc.h>
 #include <esp_https_server.h>
 #include <esp_log.h>
 #include <esp_random.h>
+#include <esp_system.h>
 #include <esp_timer.h>
 #include <mbedtls/base64.h>
 extern "C" {
@@ -16,6 +19,8 @@ extern "C" {
 }
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
+#include <mbedtls/sha256.h>
+#include <mdns.h>
 #include <nvs.h>
 #include <lwip/sockets.h>
 
@@ -29,6 +34,15 @@ struct Identity {
     char key[512]{};
 };
 Identity identity;
+struct LocalTls {
+    uint32_t schema = 1;
+    char certificate[1536]{};
+    char ca[1536]{};
+};
+LocalTls localTls;
+bool localTlsReady = false;
+char caFingerprint[65]{};
+std::atomic<uint32_t> certificateRestart{0};
 struct AccessWords {
     uint32_t schema = 1;
     char browser[64]{};
@@ -148,6 +162,43 @@ bool createIdentity() {
     return saved;
 }
 
+bool matchesServerKey(const char* certificate) {
+    mbedtls_x509_crt parsed; mbedtls_x509_crt_init(&parsed);
+    mbedtls_pk_context key; mbedtls_pk_init(&key);
+    int error=mbedtls_x509_crt_parse(&parsed,reinterpret_cast<const uint8_t*>(certificate),std::strlen(certificate)+1);
+    if(!error)error=mbedtls_pk_parse_key(&key,reinterpret_cast<const uint8_t*>(identity.key),std::strlen(identity.key)+1,nullptr,0,randomBytes,nullptr);
+    if(!error)error=mbedtls_pk_check_pair(&parsed.pk,&key,randomBytes,nullptr);
+    mbedtls_pk_free(&key); mbedtls_x509_crt_free(&parsed);
+    return error==0;
+}
+size_t caDer(const char* pem,uint8_t* output,size_t capacity) {
+    constexpr char begin[]="-----BEGIN CERTIFICATE-----";
+    const char* start=std::strstr(pem,begin);
+    if(!start)return 0;
+    start+=sizeof(begin)-1;
+    const char* end=std::strstr(start,"-----END CERTIFICATE-----");
+    if(!end)return 0;
+    char encoded[1536];size_t count=0;
+    for(;start<end;++start)if(*start!='\r'&&*start!='\n'&&*start!=' '){if(count>=sizeof(encoded))return 0;encoded[count++]=*start;}
+    size_t length=0;
+    if(mbedtls_base64_decode(output,capacity,&length,reinterpret_cast<const uint8_t*>(encoded),count)!=0)return 0;
+    return length;
+}
+void loadLocalTls() {
+    nvs_handle_t store;
+    if(nvs_open("grind_web",NVS_READONLY,&store)!=ESP_OK)return;
+    size_t size=sizeof(localTls);
+    const bool read=nvs_get_blob(store,"local_tls",&localTls,&size)==ESP_OK;
+    nvs_close(store);
+    localTlsReady=read && size==sizeof(localTls) && localTls.schema==1 &&
+        std::memchr(localTls.certificate,0,sizeof(localTls.certificate)) && std::memchr(localTls.ca,0,sizeof(localTls.ca)) && matchesServerKey(localTls.certificate);
+    if(localTlsReady) {
+        uint8_t der[1024],hash[32];const size_t length=caDer(localTls.ca,der,sizeof(der));
+        if(length && mbedtls_sha256(der,length,hash,0)==0)
+            for(unsigned i=0;i<32;++i)std::snprintf(caFingerprint+i*2,3,"%02x",hash[i]);
+    }
+}
+
 bool authorized(httpd_req_t* request) {
     const int64_t now = esp_timer_get_time();
     if (now - loginWindow > 60000000) { badLogins = 0; loginWindow = now; }
@@ -203,7 +254,7 @@ document.querySelector('#reset-wifi').onclick=()=>{if(confirm('Clear the saved W
 document.querySelector('#permission').onchange=e=>post('/api/permission',{allow:e.target.value==='yes'}).catch(e=>notice.textContent=e.message);
 async function refresh(){if(!authorization)return;try{const r=await fetch('/api/status',{credentials:'omit',cache:'no-store',headers:{Authorization:authorization}});if(!r.ok){authorization='';document.querySelector('#signin').hidden=false;document.querySelector('#protected').hidden=true;throw Error('Sign-in failed. Check the password shown on the display.')}const s=await r.json();document.querySelector('#signin').hidden=true;document.querySelector('#protected').hidden=false;document.querySelector('#login-notice').textContent='';document.querySelector('#status').textContent=`GrindControllerS3\nWi-Fi: ${s.ssid||'Disconnected'}\nIP: ${s.ip||'Unavailable'}\nVersion: ${s.version}\n\nGrindControllerC3\nWi-Fi: ${s.peer_online?s.peer.ssid:'Disconnected'}\nIP: ${s.peer_online?s.peer.ip:'Unavailable'}\nVersion: ${s.peer.version||'Unknown'}\n\n${s.setup}\nOTA: ${s.ota} (${s.progress}%)`;if(document.activeElement.id!=='permission')document.querySelector('#permission').value=s.allow?'yes':'no'}catch(e){document.querySelector('#login-notice').textContent=e.message}}setInterval(refresh,3000);
 document.querySelector('#login').onsubmit=e=>{e.preventDefault();authorization='Basic '+btoa(e.target.username.value+':'+e.target.password.value);e.target.password.value='';refresh()};
-{const qr=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);if(location.hostname==='192.168.4.1'&&qr.get('u')==='owner'&&qr.get('p')){authorization='Basic '+btoa('owner:'+qr.get('p'));qr.delete('p');refresh()}}
+{const qr=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);const scope=qr.get('s')||'setup';const setup=location.hostname==='192.168.4.1';if(((setup&&scope==='setup')||(!setup&&scope==='owner'))&&qr.get('u')==='owner'&&qr.get('p')){authorization='Basic '+btoa('owner:'+qr.get('p'));qr.delete('p');refresh()}}
 </script></html>)HTML";
 
 esp_err_t root(httpd_req_t* request) {
@@ -233,6 +284,10 @@ esp_err_t status(httpd_req_t* request) {
     cJSON_AddStringToObject(result, "ota", otaState());
     cJSON_AddBoolToObject(result, "update_screen", updateScreenActive());
     cJSON_AddStringToObject(result, "display_font", displayFontName());
+    cJSON_AddStringToObject(result, "menu", menuScreenName());
+    cJSON_AddNumberToObject(result, "menu_selection", menuSelection());
+    cJSON_AddStringToObject(result, "browser_url", normalBrowserUrl());
+    cJSON_AddBoolToObject(result, "local_certificate", localTlsReady);
     cJSON_AddBoolToObject(result, "font_preview", displayFontPreview());
     cJSON_AddNumberToObject(result, "progress", updateProgress);
     cJSON* remote = cJSON_AddObjectToObject(result, "peer");
@@ -300,12 +355,68 @@ esp_err_t change(httpd_req_t* request) {
     if (!accepted) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid input or device busy");
     return httpd_resp_send(request, "Request accepted", HTTPD_RESP_USE_STRLEN);
 }
+
+esp_err_t certificateChange(httpd_req_t* request) {
+    secureHeaders(request);
+    if(!authorized(request))return ESP_OK;
+    char header[8]{};
+    if(httpd_req_get_hdr_value_str(request,"X-Grind-Request",header,sizeof(header))!=ESP_OK || std::strcmp(header,"1"))
+        return httpd_resp_send_err(request,HTTPD_403_FORBIDDEN,"Request header required");
+    if(request->content_len<2 || request->content_len>4096)return httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"Invalid certificate payload");
+    std::unique_ptr<char[]> body(new(std::nothrow) char[request->content_len+1]);
+    if(!body)return ESP_ERR_NO_MEM;
+    size_t read=0;
+    while(read<request->content_len) {
+        const int count=httpd_req_recv(request,body.get()+read,request->content_len-read);
+        if(count<=0)return ESP_FAIL;
+        read+=count;
+    }
+    body[read]=0;
+    cJSON* parsed=cJSON_Parse(body.get());
+    const cJSON* certificate=cJSON_GetObjectItemCaseSensitive(parsed,"certificate");
+    const cJSON* ca=cJSON_GetObjectItemCaseSensitive(parsed,"ca");
+    const bool saved=cJSON_IsString(certificate) && cJSON_IsString(ca) && installOwnerCertificate(certificate->valuestring,ca->valuestring);
+    cJSON_Delete(parsed);
+    if(!saved)return httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"Invalid certificate or device busy");
+    return httpd_resp_sendstr(request,"Certificate installed; restarting");
+}
+esp_err_t caDownload(httpd_req_t* request) {
+    secureHeaders(request);
+    uint8_t der[1024];const size_t length=caDer(ownerCaCertificate(),der,sizeof(der));
+    if(!length)return httpd_resp_send_err(request,HTTPD_404_NOT_FOUND,"Local CA not provisioned");
+    httpd_resp_set_type(request,"application/x-x509-ca-cert");
+    httpd_resp_set_hdr(request,"Content-Disposition","attachment; filename=GrindController-Local-CA.cer");
+    return httpd_resp_send(request,reinterpret_cast<const char*>(der),length);
+}
 } // namespace
 
 const char* ownerPassword() { return accessWords.browser; }
 const char* setupPassword() { return accessWords.setup; }
 const char* hotspotPassword() { return accessWords.hotspot; }
-const char* ownerCertificate() { return identity.certificate; }
+const char* ownerCertificate() { return localTlsReady ? localTls.certificate : identity.certificate; }
+const char* normalBrowserUrl() { return "https://gc-s3.local/"; }
+const char* ownerCaCertificate() { return localTlsReady ? localTls.ca : ""; }
+const char* ownerCaFingerprint() { return caFingerprint; }
+bool installOwnerCertificate(const char* certificate,const char* ca) {
+    if(!controller || wifiSetupBusy() || !uiAllowsUpdate() ||
+       std::strlen(certificate)>=sizeof(localTls.certificate) || std::strlen(ca)>=sizeof(localTls.ca) || !matchesServerKey(certificate))return false;
+    if(updating.exchange(true))return false;
+    auto* next=new(std::nothrow) LocalTls{};
+    if(!next){updating=false;return false;}
+    std::strcpy(next->certificate,certificate);std::strcpy(next->ca,ca);
+    uint8_t der[1024];
+    if(!caDer(ca,der,sizeof(der))){delete next;updating=false;return false;}
+    nvs_handle_t store;
+    bool saved=false;
+    if(nvs_open("grind_web",NVS_READWRITE,&store)==ESP_OK) {
+        saved=nvs_set_blob(store,"local_tls",next,sizeof(*next))==ESP_OK && nvs_commit(store)==ESP_OK;
+        nvs_close(store);
+    }
+    delete next;
+    if(saved)certificateRestart=static_cast<uint32_t>(esp_timer_get_time()/1000+700)|1u;
+    else updating=false;
+    return saved;
+}
 void ownerCredentials() {
     // Explicit local USB retrieval only. Never sent to ESP_LOG or an HTTP response.
     if (!controller || !accessWords.browser[0]) return;
@@ -313,7 +424,7 @@ void ownerCredentials() {
     cJSON_AddStringToObject(root, "owner_password", accessWords.browser);
     cJSON_AddStringToObject(root, "setup_password", accessWords.setup);
     cJSON_AddStringToObject(root, "hotspot_password", accessWords.hotspot);
-    cJSON_AddStringToObject(root, "certificate", identity.certificate);
+    cJSON_AddStringToObject(root, "certificate", ownerCertificate());
     char* text = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     if (text) { std::printf("OWNER %s\n", text); cJSON_free(text); }
@@ -321,6 +432,8 @@ void ownerCredentials() {
 esp_err_t startOwnerInterface() {
     if (!controller) return ESP_OK;
     if (!createIdentity() || !createAccessWords()) return ESP_FAIL;
+    loadLocalTls();
+    if(mdns_init()==ESP_OK) { mdns_hostname_set("gc-s3");mdns_instance_name_set("GC-S3");mdns_service_add("GC-S3 settings","_https","_tcp",443,nullptr,0); }
     for (unsigned index = 0; index < 2; ++index) {
         char* output = index ? setupAuthentication : authentication;
         const char* password = index ? accessWords.setup : accessWords.browser;
@@ -336,9 +449,10 @@ esp_err_t startOwnerInterface() {
     httpd_ssl_config_t config = HTTPD_SSL_CONFIG_DEFAULT();
     config.httpd.stack_size = 14336;
     config.httpd.max_open_sockets = 2;
+    config.httpd.max_uri_handlers = 12;
     config.httpd.lru_purge_enable = true;
-    config.servercert = reinterpret_cast<const uint8_t*>(identity.certificate);
-    config.servercert_len = std::strlen(identity.certificate) + 1;
+    config.servercert = reinterpret_cast<const uint8_t*>(ownerCertificate());
+    config.servercert_len = std::strlen(ownerCertificate()) + 1;
     config.prvtkey_pem = reinterpret_cast<const uint8_t*>(identity.key);
     config.prvtkey_len = std::strlen(identity.key) + 1;
     esp_err_t error = httpd_ssl_start(&server, &config);
@@ -349,6 +463,12 @@ esp_err_t startOwnerInterface() {
     httpd_uri_t information{};
     information.uri = "/api/status"; information.method = HTTP_GET; information.handler = status;
     httpd_register_uri_handler(server, &information);
+    httpd_uri_t certificate{};
+    certificate.uri="/api/certificate";certificate.method=HTTP_POST;certificate.handler=certificateChange;
+    httpd_register_uri_handler(server,&certificate);
+    httpd_uri_t ca{};
+    ca.uri="/ca.crt";ca.method=HTTP_GET;ca.handler=caDownload;
+    httpd_register_uri_handler(server,&ca);
     for (const char* path : {"/api/wifi", "/api/permission", "/api/setup", "/api/reset-wifi", "/api/display"}) {
         httpd_uri_t endpoint{};
         endpoint.uri = path; endpoint.method = HTTP_POST; endpoint.handler = change;
@@ -358,6 +478,8 @@ esp_err_t startOwnerInterface() {
     return ESP_OK;
 }
 void serviceOwnerInterface() {
+    const uint32_t restart=certificateRestart;
+    if(restart && static_cast<int32_t>(static_cast<uint32_t>(esp_timer_get_time()/1000)-restart)>=0) { forceMotorOff();esp_restart(); }
     if (server) serviceSetupHotspot(accessWords.hotspot);
 }
 } // namespace grind

@@ -7,7 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, '../src/web.cpp'), 'utf8');
 const script = source.match(/<script>([\s\S]*?)<\/script>/)[1];
 const secret = 'maple-river-lantern-coffee42';
 
-async function exercise(hostname, accepted) {
+async function exercise(hostname, accepted, scope) {
     const nodes = new Map();
     const calls = [];
     const timers = [];
@@ -18,7 +18,7 @@ async function exercise(hostname, accepted) {
     };
     const context = {
         URLSearchParams,
-        location: {hostname, pathname: '/', hash: '#u=owner&p=' + secret},
+        location: {hostname, pathname: '/', hash: '#u=owner&p=' + secret + (scope ? '&s='+scope : '')},
         history: {replaceState(_state, _title, url) {assert.equal(url, '/'); cleared = true;}},
         document: {querySelector: node, activeElement: {id: ''}},
         btoa: text => Buffer.from(text, 'latin1').toString('base64'),
@@ -35,7 +35,7 @@ async function exercise(hostname, accepted) {
     };
     vm.runInNewContext(script, context);
     await new Promise(resolve => setImmediate(resolve));
-    if (hostname === '192.168.4.1') {
+    if ((hostname === '192.168.4.1' && (!scope || scope==='setup')) || (hostname !== '192.168.4.1' && scope==='owner')) {
         assert.equal(calls.length, 1);
         assert.equal(node('#protected').hidden, !accepted);
         assert.equal(node('#signin').hidden, accepted);
@@ -54,6 +54,9 @@ async function exercise(hostname, accepted) {
     }
 }
 (async () => {
+    await exercise('gc-s3.local', true, 'owner');
+    await exercise('192.168.0.148', true, 'owner');
+    await exercise('192.168.4.1', true, 'setup');
     await exercise('192.168.4.1', true);
     await exercise('192.168.4.1', false);
     await exercise('192.168.0.148', true);

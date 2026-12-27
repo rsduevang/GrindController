@@ -1,4 +1,5 @@
 #include "device.h"
+#include "ui.h"
 #include "ota_policy.h"
 #include "../../diagnostics/src/checks.h"
 
@@ -445,6 +446,7 @@ extern "C" void app_main() {
     initializeAutomaticUpdate();
     if (operating && controller) {
         startDisplay();
+        startMenu();
         if (startOwnerInterface() != ESP_OK) ESP_LOGE(tag, "Owner HTTPS interface could not start");
     }
     uint8_t mac[6]{};
@@ -461,7 +463,7 @@ extern "C" void app_main() {
         servicePeer();
         if (operating) {
             serviceWifiSetup();
-            if (controller) { serviceOwnerInterface(); serviceDisplay(); }
+            if (controller) { serviceMenu(); serviceOwnerInterface(); serviceDisplay(); }
             serviceAutomaticUpdate(settingsSnapshot(), minimumVersion);
         }
         if (now >= nextReport) { report(); nextReport = now + 5000000; }

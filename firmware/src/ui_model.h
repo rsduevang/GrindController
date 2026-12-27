@@ -1,0 +1,72 @@
+#pragma once
+#include <cstdint>
+
+namespace grind {
+enum class Push { none, click, hold };
+class DebouncedPush {
+    bool initialized = false, raw = false, stable = false, armed = false, held = false;
+    uint32_t changed = 0, pressed = 0;
+public:
+    Push sample(bool down, uint32_t now, bool enabled = true) {
+        if (!initialized) { initialized = true; raw = stable = down; changed = now; armed = !down; }
+        if (down != raw) { raw = down; changed = now; }
+        if (!enabled) { armed = false; held = true; }
+        if (stable != raw && static_cast<uint32_t>(now - changed) >= 30) {
+            stable = raw;
+            if (stable) { pressed = now; held = false; }
+            else {
+                const bool click = armed && !held;
+                armed = true; held = false;
+                if (enabled && click) return Push::click;
+            }
+        }
+        if (enabled && !stable && !raw) armed = true;
+        if (enabled && stable && armed && !held && static_cast<uint32_t>(now - pressed) >= 2000) {
+            held = true;
+            return Push::hold;
+        }
+        return Push::none;
+    }
+};
+
+class Quadrature {
+    uint8_t previous = 3;
+    int quarters = 0;
+public:
+    void begin(uint8_t state) { previous = state & 3; quarters = 0; }
+    int sample(uint8_t state) {
+        constexpr int8_t delta[] = {0,-1,1,0,1,0,0,-1,-1,0,0,1,0,1,-1,0};
+        state &= 3;
+        if ((previous ^ state) == 3) quarters = 0;
+        else quarters += delta[(previous << 2) | state];
+        previous = state;
+        if (quarters >= 4) { quarters = 0; return 1; }
+        if (quarters <= -4) { quarters = 0; return -1; }
+        return 0;
+    }
+};
+
+struct UiPreferences {
+    uint32_t schema = 1;
+    uint16_t ratioTenths = 600;
+    uint8_t lighter = 10, stronger = 10, language = 1;
+    bool valid() const {
+        return schema == 1 && ratioTenths >= 100 && ratioTenths <= 2000 && ratioTenths % 5 == 0 &&
+               lighter <= 50 && stronger <= 50 && language <= 1;
+    }
+};
+
+// Whole-number arithmetic keeps ratio/strength precision until the displayed
+// tenth of a gram. Invalid inputs and unrepresentable outputs fail explicitly.
+inline bool brewTarget(uint32_t inputTenths, uint16_t ratioTenths, int adjustment,
+                       bool waterFirst, uint32_t& resultTenths) {
+    if (!ratioTenths || adjustment <= -100 || adjustment > 100) return false;
+    const uint64_t ratio = static_cast<uint64_t>(ratioTenths) * (100 + adjustment);
+    const uint64_t numerator = waterFirst ? static_cast<uint64_t>(inputTenths) * ratio : static_cast<uint64_t>(inputTenths) * 1000000;
+    const uint64_t denominator = waterFirst ? 1000000 : ratio;
+    const uint64_t result = (numerator + denominator / 2) / denominator;
+    if (result > UINT32_MAX) return false;
+    resultTenths = static_cast<uint32_t>(result);
+    return true;
+}
+} // namespace grind

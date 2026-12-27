@@ -1,4 +1,5 @@
 #include "device.h"
+#include "ui.h"
 
 #include <cstdio>
 #include <cstring>
@@ -134,7 +135,7 @@ void makeStatus(PeerStatus& value) {
     value.healthy = healthyBoot;
     value.wifi = connected;
     value.allowed = allowUpdate;
-    value.busy = updating || candidateBusy;
+    value.busy = updating || candidateBusy || !uiAllowsUpdate();
 }
 
 void finishCandidate(bool success) {

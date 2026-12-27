@@ -7,10 +7,12 @@ namespace grind {
 constexpr unsigned setupQrMaxVersion = 6;
 constexpr unsigned setupQrBufferSize = qrcodegen_BUFFER_LEN_FOR_VERSION(setupQrMaxVersion);
 
-inline bool encodeSetupQr(const char* password, uint8_t* result) {
+inline bool encodeLoginQr(const char* url, const char* user, const char* password, const char* scope, uint8_t* result) {
     // URL fragments are handled by the browser and are not sent in HTTP paths,
     // query strings, server logs or referrers. The sign-in shell clears it.
-    char payload[224] = "https://192.168.4.1/#u=owner&p=";
+    char payload[224]{};
+    if(std::strlen(url)+std::strlen(user)+16 >= sizeof(payload))return false;
+    std::strcpy(payload,url); std::strcat(payload,"#u="); std::strcat(payload,user); std::strcat(payload,"&p=");
     size_t used = std::strlen(payload);
     bool fits = true;
     constexpr char hex[] = "0123456789ABCDEF";
@@ -22,6 +24,8 @@ inline bool encodeSetupQr(const char* password, uint8_t* result) {
         else { payload[used++] = '%'; payload[used++] = hex[*p >> 4]; payload[used++] = hex[*p & 15]; }
     }
     payload[used] = 0;
+    if(used+std::strlen(scope)+4 < sizeof(payload)) { std::strcat(payload,"&s="); std::strcat(payload,scope); }
+    else fits=false;
     uint8_t scratch[setupQrBufferSize]{};
     const bool encoded = fits && qrcodegen_encodeText(payload, scratch, result,
         qrcodegen_Ecc_MEDIUM, 1, setupQrMaxVersion, qrcodegen_Mask_AUTO, true);
@@ -30,6 +34,10 @@ inline bool encodeSetupQr(const char* password, uint8_t* result) {
     auto* clearScratch = static_cast<volatile uint8_t*>(scratch);
     for (size_t i = 0; i < sizeof(scratch); ++i) clearScratch[i] = 0;
     return encoded;
+}
+
+inline bool encodeSetupQr(const char* password, uint8_t* result) {
+    return encodeLoginQr("https://192.168.4.1/","owner",password,"setup",result);
 }
 
 inline bool setupQrPixel(const uint8_t* qr, unsigned x, unsigned y) {

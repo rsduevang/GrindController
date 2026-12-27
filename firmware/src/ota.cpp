@@ -1,4 +1,5 @@
 #include "device.h"
+#include "ui.h"
 #include "ota_policy.h"
 
 #include <cstring>
@@ -245,7 +246,7 @@ bool download(const UpdateRequest& request) {
     return true;
 }
 
-enum class Decision { noUpdate, waitForPeer, install, error, blocked };
+enum class Decision { noUpdate, waitForPeer, install, error, blocked, waitForIdle };
 Decision automaticCandidate(UpdateRequest& request) {
     state = "Checking trusted release";
     if (!synchronizeClock() || !manifest(request)) return Decision::error;
@@ -258,6 +259,7 @@ Decision automaticCandidate(UpdateRequest& request) {
     if (std::strcmp(blocked, request.candidate) == 0) { displayUpdate = false; state = "Failed release blocked"; return Decision::blocked; }
     // Keep the paired update page pinned between checks, peer restarts and
     // bounded retry delays. A worker finishing is not the end of the update.
+    if (!uiAllowsUpdate()) return Decision::waitForIdle;
     displayUpdate = true;
     PeerStatus peer;
     if (!peerSnapshot(peer) || !peer.healthy || !peer.wifi || !peer.allowed || peer.busy) return Decision::waitForPeer;
@@ -283,9 +285,10 @@ void updateTask(void* argument) {
         } else {
             failures = 0;
             state = decision == Decision::waitForPeer ? "Waiting for peer update" :
-                    decision == Decision::blocked ? "Failed release blocked" : "Up to date";
+                    decision == Decision::blocked ? "Failed release blocked" :
+                    decision == Decision::waitForIdle ? "Waiting for menu" : "Up to date";
         }
-        nextCheck = esp_timer_get_time() + (decision == Decision::waitForPeer ? 15000000LL : 30000000LL * (1 << failures));
+        nextCheck = esp_timer_get_time() + (decision == Decision::waitForPeer || decision == Decision::waitForIdle ? 15000000LL : 30000000LL * (1 << failures));
     }
     // The configuration copy includes Wi-Fi credentials.
     volatile uint8_t* secret = reinterpret_cast<volatile uint8_t*>(request);
@@ -308,7 +311,7 @@ bool updateScreenActive() { return controller && allowUpdate.load() && displayUp
 void initializeAutomaticUpdate() { nextCheck = esp_timer_get_time() + 20000000; }
 
 void serviceAutomaticUpdate(const Settings& settings, const char* minimumVersion) {
-    if (updating || esp_timer_get_time() < nextCheck || !healthyBoot || wifiSetupBusy() || !networkConnected()) return;
+    if (updating || esp_timer_get_time() < nextCheck || !healthyBoot || wifiSetupBusy() || !networkConnected() || !uiAllowsUpdate()) return;
     if (!allowUpdate) { displayUpdate = false; state = "Updates disabled"; if (controller) setUpdateTarget(""); return; }
     if (!settings.url[0] || !settings.paired || !peerConnected()) return;
     if (updating.exchange(true)) return;

@@ -36,7 +36,7 @@ struct Settings {
     uint8_t pmk[16]{};
     uint8_t lmk[16]{};
     bool paired = false;
-    bool allowUpdate = true; // Display-free development firmware; v0.2 exposes this setting.
+    bool allowUpdate = false; // New installs start disabled; existing persisted permission is retained.
 };
 
 // Stored separately from Settings so existing Wi-Fi and pair keys survive upgrades.
@@ -105,6 +105,7 @@ void serviceDisplay();
 const char* displayFontName();
 bool displayFontPreview();
 bool configureDisplay(const char* name, bool preview);
+void cancelDisplayPreview();
 const char* ownerPassword();
 const char* setupPassword();
 const char* hotspotPassword();
