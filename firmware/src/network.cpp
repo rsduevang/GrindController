@@ -13,6 +13,8 @@
 #include <esp_timer.h>
 #include <esp_wifi.h>
 #include <freertos/queue.h>
+#include <mbedtls/md.h>
+#include <mbedtls/constant_time.h>
 
 namespace grind {
 namespace {
@@ -27,6 +29,7 @@ struct Frame {
         PeerStatus status;
         WifiRequest wifi;
     };
+    uint8_t authentication[16]{};
     Frame() : magic{}, boot{}, sequence{}, recipient{}, protocol{}, kind{}, reserved{}, status{} {}
 };
 static_assert(sizeof(Frame) <= 250, "ESP-NOW frame exceeds v1 MTU");
@@ -44,6 +47,7 @@ AccessPoint savedAccessPoint;
 std::atomic<bool> configured{false}, switching{false};
 bool paired = false, sntpStarted = false;
 uint8_t peerMac[6]{};
+uint8_t messageKey[16]{};
 uint32_t boot = 0, sequence = 0, remoteBoot = 0, remoteSequence = 0;
 uint64_t lastTransmit = 0, nextConnection = 0, lastHop = 0, offlineSince = 0;
 uint64_t candidateDeadline = 0, lastConfigTransmit = 0, hotspotUntil = 0;
@@ -53,7 +57,7 @@ unsigned authTimeouts = 0;
 int8_t defaultTxPower = 78;
 
 void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) reconnect = configured;
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) reconnect = configured.load();
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         connected = false;
         const auto* event = static_cast<const wifi_event_sta_disconnected_t*>(data);
@@ -96,7 +100,11 @@ void receive(const esp_now_recv_info_t* info, const uint8_t* data, int length) {
     if (!info || !incoming || length != sizeof(Frame) || std::memcmp(info->src_addr, peerMac, 6) != 0) return;
     Frame frame;
     std::memcpy(&frame, data, sizeof(frame));
-    if (frame.magic == magic && frame.protocol == linkProtocol && !frame.reserved && frame.sequence) xQueueSend(incoming, &frame, 0);
+    unsigned char digest[32];
+    if (frame.magic != magic || frame.protocol != linkProtocol || frame.reserved || !frame.sequence) return;
+    if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), messageKey, sizeof(messageKey),
+                        data, offsetof(Frame, authentication), digest) == 0 &&
+        mbedtls_ct_memcmp(digest, frame.authentication, sizeof(frame.authentication)) == 0) xQueueSend(incoming, &frame, 0);
 }
 
 void send(Frame& frame) {
@@ -104,6 +112,10 @@ void send(Frame& frame) {
     frame.protocol = linkProtocol;
     frame.boot = boot;
     frame.sequence = ++sequence;
+    unsigned char digest[32];
+    if (mbedtls_md_hmac(mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), messageKey, sizeof(messageKey),
+                        reinterpret_cast<uint8_t*>(&frame), offsetof(Frame, authentication), digest) != 0) return;
+    std::memcpy(frame.authentication, digest, sizeof(frame.authentication));
     esp_now_send(peerMac, reinterpret_cast<uint8_t*>(&frame), sizeof(frame));
 }
 
@@ -134,7 +146,7 @@ void finishCandidate(bool success) {
     }
     candidateBusy = false;
     candidateConnected = false;
-    std::memset(&candidate, 0, sizeof(candidate));
+    eraseSecret(&candidate, sizeof(candidate));
 }
 } // namespace
 
@@ -165,6 +177,7 @@ esp_err_t startNetwork(const Settings& settings, const AccessPoint& preferred) {
     esp_wifi_get_max_tx_power(&defaultTxPower);
     if (settings.paired) {
         std::memcpy(peerMac, settings.peer, 6);
+        std::memcpy(messageKey, settings.lmk, sizeof(messageKey));
         ESP_ERROR_CHECK(esp_now_init());
         ESP_ERROR_CHECK(esp_now_set_pmk(settings.pmk));
         esp_now_peer_info_t peer{};
@@ -229,6 +242,7 @@ void servicePeer() {
         lastTransmit = now;
         Frame frame;
         frame.kind = statusMessage;
+        frame.recipient = remoteBoot;
         makeStatus(frame.status);
         send(frame);
     }
@@ -236,6 +250,7 @@ void servicePeer() {
     for (unsigned index = 0; index < 5 && xQueueReceive(incoming, &frame, 0) == pdTRUE; ++index) {
         if (frame.boot == remoteBoot && frame.sequence <= remoteSequence) continue;
         if (frame.kind == statusMessage) {
+            if (frame.recipient && frame.recipient != boot) continue;
             if (!std::memchr(frame.status.version, 0, sizeof(frame.status.version)) ||
                 !std::memchr(frame.status.target, 0, sizeof(frame.status.target)) ||
                 !std::memchr(frame.status.ssid, 0, sizeof(frame.status.ssid)) ||
@@ -245,7 +260,7 @@ void servicePeer() {
             xSemaphoreTake(peerMutex, portMAX_DELAY);
             remote = frame.status;
             xSemaphoreGive(peerMutex);
-            lastPeerMs = now / 1000;
+            if (frame.recipient == boot) lastPeerMs = now / 1000;
         } else if (!controller && frame.recipient == boot && frame.boot == remoteBoot && peerConnected()) {
             remoteSequence = frame.sequence;
             if (frame.kind == wifiMessage && std::memchr(frame.wifi.ssid, 0, 33) && std::memchr(frame.wifi.password, 0, 64)) {
@@ -285,7 +300,7 @@ void serviceWifiSetup() {
     WifiRequest queued;
     if (xQueueReceive(wifiRequests, &queued, 0) == pdTRUE) {
         candidate = queued;
-        std::memset(&queued, 0, sizeof(queued));
+        eraseSecret(&queued, sizeof(queued));
         candidateDeadline = now + 120000000;
         candidateConnected = false;
         if (connectTo(candidate.ssid, candidate.password, candidate.accessPoint) != ESP_OK) finishCandidate(false);

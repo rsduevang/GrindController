@@ -312,7 +312,7 @@ void serviceAutomaticUpdate(const Settings& settings, const char* minimumVersion
     request->automatic = true;
     std::snprintf(request->minimumVersion, sizeof(request->minimumVersion), "%s", minimumVersion);
     if (xTaskCreate(updateTask, "auto_ota", 16384, request, 4, nullptr) != pdPASS) {
-        std::memset(request, 0, sizeof(*request));
+        eraseSecret(request, sizeof(*request));
         delete request;
         updating = false;
         nextCheck = esp_timer_get_time() + 60000000;

@@ -225,7 +225,7 @@ esp_err_t change(httpd_req_t* request) {
             std::strcpy(candidate.password, password->valuestring);
             candidate.id = esp_random();
             accepted = queueWifi(candidate);
-            std::memset(&candidate, 0, sizeof(candidate));
+            eraseSecret(&candidate, sizeof(candidate));
         }
         if (cJSON_IsString(password)) std::memset(password->valuestring, 0, std::strlen(password->valuestring));
     }

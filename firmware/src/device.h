@@ -46,6 +46,10 @@ struct AccessPoint {
 };
 
 constexpr uint16_t linkProtocol = 2;
+inline void eraseSecret(void* memory, size_t count) {
+    auto* bytes = static_cast<volatile uint8_t*>(memory);
+    while (count--) *bytes++ = 0;
+}
 struct PeerStatus {
     char version[32]{};
     char target[32]{};
