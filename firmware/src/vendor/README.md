@@ -11,7 +11,7 @@ acceptance is required when the presentation changes.
 [Long Wordlist](https://www.eff.org/files/2016/07/18/eff_large_wordlist.txt),
 retrieved 27 December 2026, SHA-256
 `addd35536511597a02fa0a9ff1e5284677b8883b83e986e43f15a3db996b903e`.
-EFF licenses its material under [CC BY 3.0 US](https://www.eff.org/copyright).
+EFF licenses its material under [CC BY 4.0 International](https://www.eff.org/copyright).
 `password_words.h` adapts that list into a C++ table: four entries longer than
 nine letters are omitted to keep the generated phrases within two OLED lines;
 7,772 words remain. No endorsement by EFF is implied.

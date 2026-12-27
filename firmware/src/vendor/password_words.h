@@ -1,4 +1,4 @@
-// Adapted from EFF Long Wordlist (CC BY 3.0). See vendor/README.md.
+// Adapted from EFF Long Wordlist (CC BY 4.0). See vendor/README.md.
 #pragma once
 namespace grind {
 constexpr const char* passwordWords[] = {

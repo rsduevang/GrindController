@@ -301,7 +301,7 @@ const char* hotspotPassword() { return accessWords.hotspot; }
 const char* ownerCertificate() { return identity.certificate; }
 void ownerCredentials() {
     // Explicit local USB retrieval only. Never sent to ESP_LOG or an HTTP response.
-    if (!controller || !identity.password[0]) return;
+    if (!controller || !accessWords.browser[0]) return;
     cJSON* root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "owner_password", accessWords.browser);
     cJSON_AddStringToObject(root, "setup_password", accessWords.setup);
