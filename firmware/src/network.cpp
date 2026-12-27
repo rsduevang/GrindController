@@ -345,7 +345,7 @@ void serviceWifiSetup() {
     if (resetId) {
         PeerStatus status;
         bool linked = peerSnapshot(status);
-        if (resetAcknowledged || (linked && !status.wifi && !status.ssid[0])) {
+        if (resetAcknowledged) {
             const bool cleared = clearNetwork();
             if (!cleared) setupState = "Could not save S3 Wi-Fi reset";
             resetId = 0;
