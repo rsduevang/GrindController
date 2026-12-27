@@ -90,26 +90,33 @@ void flush() {
 }
 
 void drawSetupQr() {
-    text(0, "Scan to");
-    text(1, "join setup");
-    text(2, "Wi-Fi");
+    text(0, "Join Wi-Fi");
+    text(1, "first, then");
+    text(2, "scan login");
     text(5, "Next page:");
     text(6, "setup IP");
     text(7, "and login");
-    const int size = qrcodegen_getSize(setupQr);
-    // Black modules on a lit background, with at least four clear modules on
-    // all sides. Integer scaling keeps each module crisp on this 128x64 OLED.
-    const int scale = 64 / (size + 8);
-    const int originX = 64 + (64 - size * scale) / 2;
-    const int originY = (64 - size * scale) / 2;
     for (int y = 0; y < 64; ++y) {
         for (int x = 64; x < 128; ++x) {
-            const int dx = x - originX, dy = y - originY;
-            const bool inside = dx >= 0 && dy >= 0 && dx < size * scale && dy < size * scale;
-            const bool dark = inside && qrcodegen_getModule(setupQr, dx / scale, dy / scale);
-            if (!dark) screen[(y / 8) * 128 + x] |= 1 << (y % 8);
+            if (setupQrPixel(setupQr, x - 64, y)) screen[(y / 8) * 128 + x] |= 1 << (y % 8);
         }
     }
+}
+
+void passwordLines(unsigned firstRow, const char* value) {
+    // Wrap at word separators, retaining the hyphen for exact transcription.
+    char line[22]{};
+    size_t used = 0;
+    unsigned row = firstRow;
+    for (const char* start = value; *start && row < 8;) {
+        const char* end = std::strchr(start, '-');
+        size_t length = end ? static_cast<size_t>(end - start + 1) : std::strlen(start);
+        if (used && used + length > 21) { line[used] = 0; text(row++, line); used = 0; }
+        if (length > 21 || row >= 8) break;
+        std::memcpy(line + used, start, length); used += length;
+        start += length;
+    }
+    if (used && row < 8) { line[used] = 0; text(row, line); }
 }
 } // namespace
 
@@ -144,7 +151,7 @@ void serviceDisplay() {
     const bool setup = setupHotspot();
     if (setup && !setupScreenSince) {
         setupScreenSince = now;
-        setupQrReady = encodeSetupQr(deviceName, setupPassword(), setupQr);
+        setupQrReady = encodeSetupQr(setupPassword(), setupQr);
     } else if (!setup && setupScreenSince) {
         setupScreenSince = 0;
         setupQrReady = false;
@@ -153,8 +160,9 @@ void serviceDisplay() {
     // Alternate status and browser access details; this screen is independent
     // of the later encoder menu and remains usable without connected scales.
     // Keep the QR still for 20 seconds to allow camera focus, followed by ten
-    // seconds of readable setup credentials. Normal status resumes on closure.
-    const bool qrPage = setup && setupQrReady && (now - setupScreenSince) % 30000000 < 20000000;
+    // seconds each of hotspot details and sign-in details.
+    const uint64_t setupPhase = setup ? (now - setupScreenSince) % 40000000 : 0;
+    const bool qrPage = setup && setupQrReady && setupPhase < 20000000;
     const unsigned page = setup ? 2 : (now / 6000000) % 3;
     if (qrPage) { drawSetupQr(); flush(); return; }
     if (page == 0) {
@@ -171,13 +179,18 @@ void serviceDisplay() {
         text(5, otaState());
         std::snprintf(line, sizeof(line), "%u%%  Allow OTA: %s", updateProgress.load(), allowUpdate ? "Yes" : "No"); text(7, line);
     } else {
-        text(0, setupHotspot() ? "Wi-Fi setup access" : "Browser access");
-        text(1, setupHotspot() ? "GrindControllerS3" : ssid);
-        text(2, "Open https://");
-        text(3, setupHotspot() ? "192.168.4.1" : ip);
-        text(4, "User: owner");
-        text(6, setupHotspot() ? "Setup password:" : "Browser password:");
-        text(7, setupHotspot() ? setupPassword() : ownerPassword());
+        if (setup && setupPhase < 30000000) {
+            text(0, "Join setup Wi-Fi");
+            text(2, "GrindControllerS3");
+            std::snprintf(line, sizeof(line), "Pass: %s", hotspotPassword()); text(4, line);
+            text(6, "Then scan QR to"); text(7, "open setup page");
+        } else {
+            text(0, setup ? "Setup sign-in" : "Device sign-in");
+            std::snprintf(line, sizeof(line), "https://%s", setup ? "192.168.4.1" : ip); text(2, line);
+            text(4, "User: owner");
+            text(5, "Pass:");
+            passwordLines(6, setup ? setupPassword() : ownerPassword());
+        }
     }
     flush();
 }

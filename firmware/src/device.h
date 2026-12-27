@@ -103,6 +103,7 @@ void startDisplay();
 void serviceDisplay();
 const char* ownerPassword();
 const char* setupPassword();
+const char* hotspotPassword();
 const char* ownerCertificate();
 
 esp_err_t startNetwork(const Settings& settings, const AccessPoint& preferred);

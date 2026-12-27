@@ -10,8 +10,8 @@ This is the motor-disconnected development base for the ESP32-S3 coffee controll
 - Provision the per-installation ESP-NOW encryption keys and trusted release source during initial installation. The existing settings layout and pair keys survive migration. Protocol 2 uses encrypted unicast plus authenticated frames, boot-session checks and sequence checks to exchange connection state and transfer Wi-Fi settings between the paired boards.
 - **Allow Firmware Update** is independent of Wi-Fi connectivity. It defaults to Yes for the display-free development phase as requested. Once the v0.2 menu is delivered, issue [#17](https://github.com/rsduevang/GrindController/issues/17) adds the owner-operated Yes/No setting and authenticated staged updates of the C3, without access to BOOT.
 - When permission is Yes, the S3 polls the trusted HTTPS manifest automatically. The C3 installs the announced compatible release first. The S3 waits for its peer to reconnect, pass its trial boot and advertise the release before installing its own image. Routine checks, installation, restart and validation require no BOOT, RST, USB update request or power cycle. Transient errors use bounded backoff, and a release that fails its trial boot is persistently blocked.
-- The S3 provides an authenticated HTTPS browser page for network status, Wi-Fi setup, opening the protected hotspot and changing update permission. Wi-Fi setup and the normal browser interface have independent randomly generated `word-word` passwords. Both persist through updates. The OLED alternates connection details (Wi-Fi name and IP for each board) with the appropriate browser address, username `owner`, and password. Password display/reset in the encoder menu is tracked in #18 for v0.4.
-- If Wi-Fi has never been configured or cannot reconnect for 90 seconds, the S3 opens its WPA2 setup hotspot `GrindControllerS3`. Join with its setup password and open `https://192.168.4.1/`. Trust the unique device certificate using its public fingerprint through a trusted local connection. The setup page uses the setup password; the normal LAN interface uses the independent browser password. The owner can reopen the hotspot from the authenticated browser. It closes after successful setup.
+- The S3 provides an authenticated HTTPS browser page for network status, Wi-Fi setup, opening the protected hotspot and changing update permission. The hotspot, Wi-Fi setup page and normal browser interface have independent randomly generated real-word passwords. Setup-page and normal browser credentials each contain four EFF words plus two random digits; the temporary hotspot uses one random word plus two digits as requested. Both persist through updates. The OLED alternates connection details (Wi-Fi name and IP for each board) with the appropriate browser address, username `owner`, and password. Password display/reset in the encoder menu is tracked in #18 for v0.4.
+- If Wi-Fi has never been configured or cannot reconnect for 90 seconds, the S3 opens its WPA2 setup hotspot `GrindControllerS3`. Join with its hotspot password and open `https://192.168.4.1/`. Trust the unique device certificate using its public fingerprint through a trusted local connection. The setup page uses the setup password; the normal LAN interface uses the independent browser password. The owner can reopen the hotspot from the authenticated browser. It closes after successful setup.
 - A browser Wi-Fi change is tested before it replaces saved settings. The S3 transfers the candidate network and selected access point to its paired C3. It saves the S3 configuration only after the C3 reports a verified connection on the same access point. Failed setup restores the S3's previous network. An unconfigured paired C3 searches 2.4 GHz channels for its S3. The protected setup supports a pair whose trust keys and OTA source were installed initially; first-time cryptographic pairing remains part of trusted installation.
 
 This development mode verifies signatures during OTA and leaves hardware secure boot, flash encryption, encrypted NVS and hardware anti-rollback eFuses disabled for USB recovery. It protects the network update path; physical flash access can circumvent software enforcement and expose locally stored credentials. Evaluate production provisioning, key rotation/revocation, encrypted storage and recovery on separate test hardware before permanently setting eFuses. To rotate the current development signing key, provision a new signed USB image on both boards. Back up the signing key securely; losing it requires USB re-provisioning.
@@ -20,16 +20,29 @@ The S3 firmware drives the future active-high grind-request pin GPIO14 low. Keep
 
 ## Build and sign
 
-While the setup hotspot is open, the S3 OLED alternates a stationary Wi-Fi QR
-code (20 seconds) with readable setup credentials and the browser address
-(10 seconds). Scan with a phone camera to join `GrindControllerS3`: the standard
-Wi-Fi payload contains the setup SSID, WPA authentication type and exact setup
-password. Then open `https://192.168.4.1/` and log in as `owner` using that setup
-password to choose the home network. The QR does not contain home Wi-Fi
-credentials or the independent normal browser password. Manual entry remains
-available; camera readability on the physical OLED must be verified. The QR
-disappears when the setup hotspot closes. The encoder menu will expose these
-same setup details at the later menu stage.
+While the setup hotspot is open, the S3 OLED alternates an enlarged, inverted
+QR code (20 seconds), hotspot details (10 seconds), and setup sign-in details
+(10 seconds). Join `GrindControllerS3` manually with the simple hotspot password.
+Then scan the QR to open the setup page: it contains the HTTPS URL, username
+`owner`, and the independent setup-page password in a URL fragment. The static
+sign-in shell removes the fragment and uses the credential in memory to call
+authenticated APIs. Credentials are not sent in query strings or server paths.
+The page can also be opened manually at `https://192.168.4.1/` using the OLED's
+`User:` and `Pass:` details. An untrusted device certificate still requires the
+owner's first-use trust decision. The QR does not contain home Wi-Fi credentials
+or the normal LAN credential. It disappears when the hotspot closes.
+
+Generated passwords use real words from the EFF Long Wordlist, with independent
+random selections and two random digits. The hotspot uses one word of at least
+six letters plus the digits, meeting WPA2's eight-character minimum. This simple
+hotspot credential is easier to guess and is not the protection for settings:
+the separate setup-page credential, HTTPS and login rate limits remain required.
+The authenticated owner can open the hotspot for ten minutes; initial/recovery
+setup stays available until the pair reconnects successfully. On first boot of
+0.0.6 the device creates and persists new real-word credentials, while preserving
+its TLS identity, home-network settings and pair keys. Existing synthetic-word
+credentials are no longer accepted by 0.0.6. Passwords are wrapped at word
+boundaries on the OLED with exact case. The encoder menu work remains later.
 
 Use Python 3.11 and an isolated environment if delivering from a clean checkout.
 
