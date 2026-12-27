@@ -86,7 +86,7 @@ bool createAccessWords() {
                 while (count == 1 && std::strlen(word) < 6);
                 used += std::snprintf(output + used, 64 - used, "%s%s", index ? "-" : "", word);
             }
-            std::snprintf(output + used, 64 - used, "%02u", choose(100));
+            std::snprintf(output + used, 64 - used, "%02u", static_cast<unsigned>(choose(100)));
         } while ((output == accessWords.setup && !std::strcmp(output, accessWords.browser)) ||
                  (output == accessWords.hotspot && (!std::strcmp(output, accessWords.browser) || !std::strcmp(output, accessWords.setup))));
     }
