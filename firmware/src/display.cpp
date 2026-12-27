@@ -1,4 +1,5 @@
 #include "device.h"
+#include "setup_qr.h"
 
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,9 @@ namespace {
 uint8_t address = 0;
 uint8_t screen[1024]{};
 uint64_t nextDraw = 0;
+uint64_t setupScreenSince = 0;
+uint8_t setupQr[setupQrBufferSize]{};
+bool setupQrReady = false;
 
 // Original compact 5x7 uppercase glyphs, stored as rows for legibility.
 struct Glyph { char character; uint8_t rows[7]; };
@@ -84,6 +88,29 @@ void flush() {
         if (write(data, sizeof(data)) != ESP_OK) return;
     }
 }
+
+void drawSetupQr() {
+    text(0, "Scan to");
+    text(1, "join setup");
+    text(2, "Wi-Fi");
+    text(5, "Next page:");
+    text(6, "setup IP");
+    text(7, "and login");
+    const int size = qrcodegen_getSize(setupQr);
+    // Black modules on a lit background, with at least four clear modules on
+    // all sides. Integer scaling keeps each module crisp on this 128x64 OLED.
+    const int scale = 64 / (size + 8);
+    const int originX = 64 + (64 - size * scale) / 2;
+    const int originY = (64 - size * scale) / 2;
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 64; x < 128; ++x) {
+            const int dx = x - originX, dy = y - originY;
+            const bool inside = dx >= 0 && dy >= 0 && dx < size * scale && dy < size * scale;
+            const bool dark = inside && qrcodegen_getModule(setupQr, dx / scale, dy / scale);
+            if (!dark) screen[(y / 8) * 128 + x] |= 1 << (y % 8);
+        }
+    }
+}
 } // namespace
 
 void startDisplay() {
@@ -114,9 +141,22 @@ void serviceDisplay() {
     networkIdentity(ssid, sizeof(ssid), ip, sizeof(ip));
     PeerStatus peer;
     bool linked = peerSnapshot(peer);
+    const bool setup = setupHotspot();
+    if (setup && !setupScreenSince) {
+        setupScreenSince = now;
+        setupQrReady = encodeSetupQr(deviceName, setupPassword(), setupQr);
+    } else if (!setup && setupScreenSince) {
+        setupScreenSince = 0;
+        setupQrReady = false;
+        eraseSecret(setupQr, sizeof(setupQr));
+    }
     // Alternate status and browser access details; this screen is independent
     // of the later encoder menu and remains usable without connected scales.
-    const unsigned page = (now / 6000000) % 3;
+    // Keep the QR still for 20 seconds to allow camera focus, followed by ten
+    // seconds of readable setup credentials. Normal status resumes on closure.
+    const bool qrPage = setup && setupQrReady && (now - setupScreenSince) % 30000000 < 20000000;
+    const unsigned page = setup ? 2 : (now / 6000000) % 3;
+    if (qrPage) { drawSetupQr(); flush(); return; }
     if (page == 0) {
         text(0, "GrindControllerS3");
         text(1, ssid[0] ? ssid : "Wi-Fi disconnected");

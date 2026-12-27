@@ -20,6 +20,17 @@ The S3 firmware drives the future active-high grind-request pin GPIO14 low. Keep
 
 ## Build and sign
 
+While the setup hotspot is open, the S3 OLED alternates a stationary Wi-Fi QR
+code (20 seconds) with readable setup credentials and the browser address
+(10 seconds). Scan with a phone camera to join `GrindControllerS3`: the standard
+Wi-Fi payload contains the setup SSID, WPA authentication type and exact setup
+password. Then open `https://192.168.4.1/` and log in as `owner` using that setup
+password to choose the home network. The QR does not contain home Wi-Fi
+credentials or the independent normal browser password. Manual entry remains
+available; camera readability on the physical OLED must be verified. The QR
+disappears when the setup hotspot closes. The encoder menu will expose these
+same setup details at the later menu stage.
+
 Use Python 3.11 and an isolated environment if delivering from a clean checkout.
 
 ```sh

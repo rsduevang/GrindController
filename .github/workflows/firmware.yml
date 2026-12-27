@@ -28,6 +28,13 @@ jobs:
         with:
           python-version: '3.11'
       - run: g++ -std=c++11 -Wall -Wextra -Werror test_policy.cpp -o /tmp/grind-policy && /tmp/grind-policy
+      - name: Decode setup Wi-Fi QR independently
+        run: |
+          python -m pip install Pillow==11.3.0 zxing-cpp==2.3.0
+          gcc -std=c99 -Wall -Wextra -Werror -c src/vendor/qrcodegen.c -o /tmp/grind-qrcode.o
+          g++ -std=c++11 -Wall -Wextra -Werror test_setup_qr.cpp /tmp/grind-qrcode.o -o /tmp/grind-setup-qr
+          /tmp/grind-setup-qr
+          python tools/test_setup_qr.py
       - run: python -m pip install platformio==6.1.18 esptool==4.8.1
       - run: pio run -e ${{ matrix.board }}
       - name: Validate app signing and slot fit with a disposable test key
