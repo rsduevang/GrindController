@@ -8,7 +8,7 @@ const script=source.match(/<script>([\s\S]*?)<\/script>/)[1];
 const secret='maple-river-lantern-coffee42';
 const basic='Basic '+Buffer.from('owner:'+secret).toString('base64');
 const qr=scope=>'#u=owner&p='+secret+'&s='+scope;
-async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPassword=false,cookieBlocked=false,rememberFailure=false}={}) {
+async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPassword=false,cookieBlocked=false,rememberFailure=false,clockPending=false}={}) {
  const nodes=new Map(),calls=[],timers=[];let cleared=false,cookie=savedCookie,clock=1800000000000;
  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{hidden:selector==='#protected',textContent:'',value:''});return nodes.get(selector)};
  const flush=async()=>{for(let i=0;i<4;i++)await new Promise(resolve=>setImmediate(resolve))};
@@ -18,6 +18,7 @@ async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPass
   if(options.headers.Authorization)assert.equal(options.headers.Authorization,basic);
   calls.push({url,headers:options.headers});
   const allowed=(!rejectPassword&&options.headers.Authorization===basic)||(cookie&&hostname!=='192.168.4.1');
+  if(url==='/api/status'&&cookie&&clockPending)return{ok:false,status:503};
   if(url==='/api/status')return{ok:!!allowed,json:async()=>({ssid:'Test',ip:'192.168.0.148',version:'test',peer:{},setup:'Ready',ota:'Idle',allow:true})};
   assert(allowed);assert.equal(options.headers['X-Grind-Request'],'1');
   if(url==='/api/session'){assert.notEqual(hostname,'192.168.4.1');if(!rememberFailure&&!cookieBlocked)cookie=true;return{ok:!rememberFailure,text:async()=>rememberFailure?'Clock not ready':'Remembered'}}
@@ -25,7 +26,7 @@ async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPass
   throw Error('Unexpected request '+url);
  }};
  vm.runInNewContext(script,context);await flush();
- return{nodes,node,calls,timers,flush,advanceDay(){clock+=86400001},get cookie(){return cookie}};
+ return{nodes,node,calls,timers,flush,clockReady(){clockPending=false},advanceDay(){clock+=86400001},get cookie(){return cookie}};
 }
 (async()=>{
  for(const hostname of ['gc-s3.local','192.168.0.148']) {
@@ -40,6 +41,7 @@ async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPass
  await returning.timers[0]();assert.equal(returning.calls.filter(c=>c.url==='/api/session').length,1,'No flash writes on every poll');
  returning.advanceDay();await returning.timers[0]();assert.equal(returning.calls.filter(c=>c.url==='/api/session').length,2,'Active browsers renew at most daily');
  await returning.node('#logout').onclick();assert.equal(returning.cookie,false);assert.equal(returning.node('#protected').hidden,true);
+ const reconnecting=await page({savedCookie:true,clockPending:true});assert.equal(reconnecting.cookie,true);reconnecting.clockReady();await reconnecting.timers[0]();assert.equal(reconnecting.node('#protected').hidden,false,'Resume remembered login after restart/clock sync without a password');
  const fresh=await page();assert.equal(fresh.node('#protected').hidden,true);assert.equal(fresh.node('#login-notice').textContent,'');
  await fresh.timers[0]();assert.equal(fresh.calls.length,1,'No repeated anonymous probes');
  for(const hash of [qr('setup'),'#u=owner&p='+secret]) {
