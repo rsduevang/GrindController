@@ -333,7 +333,11 @@ esp_err_t browserLogin(httpd_req_t* request) {
         return httpd_resp_sendstr(request,"Signed out");
     }
     const int64_t now=std::time(nullptr);
-    if(!sessionClockReady(now))return httpd_resp_send_err(request,HTTPD_503_SERVICE_UNAVAILABLE,"Clock not ready; sign-in cannot be remembered yet");
+    if(!sessionClockReady(now)) {
+        lock.release();
+        httpd_resp_set_status(request,"503 Service Unavailable");
+        return httpd_resp_sendstr(request,"Clock not ready; sign-in cannot be remembered yet");
+    }
     uint8_t token[32];esp_fill_random(token,sizeof(token));
     BrowserSessions next=browserSessions;
     unsigned slot=existing>=0?static_cast<unsigned>(existing):0;
