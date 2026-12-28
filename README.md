@@ -4,6 +4,14 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 **Project status — early prototype.** The [milestones](https://github.com/rsduevang/GrindController/milestones) and [issues](https://github.com/rsduevang/GrindController/issues) track the build. Start with [USB board diagnostics](diagnostics/) for the bare S3 and C3, then install the [signed OTA development firmware](firmware/). Production firmware, enclosure verification and motor approval are pending.
 
+## iPhone certificate download
+
+**[Download the iPhone certificate profile](https://github.com/rsduevang/GrindController/raw/9e61893109e932f2d04fa7cf300b19323e19d8d4/docs/certificates/GrindController-Local-HTTPS.mobileconfig)** — open this link in **Safari** on the iPhone.
+
+Install it under **Settings → Profile Downloaded → Install**. Then open **Settings → General → About → Certificate Trust Settings** and enable full trust for **GrindController Local CA**. Reopen `https://gc-s3.local/` or scan the normal Login QR again. [Apple's installation guide](https://support.apple.com/en-us/102400) · [Apple's certificate trust guide](https://support.apple.com/en-us/102390).
+
+This certificate-only profile is for the owner's current controller installation. It contains the public CA certificate; no passwords, private keys or device-management enrollment are included.
+
 ## Split enclosure and wiring
 
 ![Coffee scale on the left and separate water scale on the right](hardware/rocky-sd/Rocky.jpg)
