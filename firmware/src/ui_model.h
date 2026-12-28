@@ -40,8 +40,10 @@ public:
         if ((previous ^ state) == 3) quarters = 0;
         else quarters += delta[(previous << 2) | state];
         previous = state;
-        if (quarters >= 4) { quarters = 0; return 1; }
-        if (quarters <= -4) { quarters = 0; return -1; }
+        // This OLED's EC11 has detents at both 00 and 11: two valid Gray-code
+        // transitions per notch, rather than a full four-transition cycle.
+        if (quarters >= 2) { quarters = 0; return 1; }
+        if (quarters <= -2) { quarters = 0; return -1; }
         return 0;
     }
 };

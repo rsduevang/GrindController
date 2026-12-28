@@ -23,9 +23,13 @@ int main() {
     bootHeld.sample(false,3010);
     assert(bootHeld.sample(false,3040) == Push::none);
     Quadrature encoder;
-    for (uint8_t state : {1,3,1,0,2}) assert(encoder.sample(state) == 0);
+    for (uint8_t state : {1,3,1}) assert(encoder.sample(state) == 0);
+    assert(encoder.sample(0) == 1); // First physical notch, with bounce cancelled.
+    assert(encoder.sample(2) == 0);
     assert(encoder.sample(3) == 1);
-    for (uint8_t state : {2,0,1}) assert(encoder.sample(state) == 0);
+    assert(encoder.sample(2) == 0);
+    assert(encoder.sample(0) == -1);
+    assert(encoder.sample(1) == 0);
     assert(encoder.sample(3) == -1);
     UiPreferences preferences;
     assert(preferences.valid()); preferences.ratioTenths = 0; assert(!preferences.valid());
