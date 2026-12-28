@@ -6,11 +6,11 @@ An ESP32 controller for pour-over coffee, designed to fit beneath a **Rancilio R
 
 ## iPhone certificate download
 
-**[Download the iPhone certificate profile](https://github.com/rsduevang/GrindController/raw/9e61893109e932f2d04fa7cf300b19323e19d8d4/docs/certificates/GrindController-Local-HTTPS.mobileconfig)** — open this link in **Safari** on the iPhone.
+Open the **[S3 web page](https://gc-s3.local/)** in Safari while connected to the same Wi-Fi, then tap **Download certificate for iPhone / iPad**. You can also use the **[direct S3 profile download](https://gc-s3.local/iphone.mobileconfig)**.
 
-Install it under **Settings → Profile Downloaded → Install**. Then open **Settings → General → About → Certificate Trust Settings** and enable full trust for **GrindController Local CA**. Reopen `https://gc-s3.local/` or scan the normal Login QR again. [Apple's installation guide](https://support.apple.com/en-us/102400) · [Apple's certificate trust guide](https://support.apple.com/en-us/102390).
+Install it under **Settings → Profile Downloaded → Install**. Then open **Settings → General → About → Certificate Trust Settings** and enable full trust for **GrindController Local CA**. Compare the certificate fingerprint with the OLED's **Settings → Web access → Certificate trust** screen before enabling trust. [Apple's installation guide](https://support.apple.com/en-us/102400) · [Apple's trust guide](https://support.apple.com/en-us/102390).
 
-This certificate-only profile is for the owner's current controller installation. It contains the public CA certificate; no passwords, private keys or device-management enrollment are included.
+The S3 serves its current public certificate only. The profile contains no passwords, private keys or device-management enrollment. **[Android / Windows certificate](https://gc-s3.local/ca.crt)**.
 
 ## Split enclosure and wiring
 
