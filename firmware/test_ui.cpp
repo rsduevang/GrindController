@@ -31,6 +31,48 @@ int main() {
     assert(encoder.sample(0) == -1);
     assert(encoder.sample(1) == 0);
     assert(encoder.sample(3) == -1);
+    DebouncedQuadrature filtered;
+    filtered.begin(3,0);
+    // A false complete cycle within a contact-bounce burst must not move.
+    for (unsigned repeat=0; repeat<3; ++repeat) {
+        const uint32_t start=1000+repeat*500;
+        assert(filtered.sample(1,start) == 0);
+        assert(filtered.sample(0,start+100) == 0);
+        assert(filtered.sample(2,start+200) == 0);
+        assert(filtered.sample(3,start+300) == 0);
+    }
+    assert(filtered.settle(5000) == 0);
+    // A slow notch with bounce at both edges emits exactly once.
+    assert(filtered.sample(1,10000) == 0);
+    assert(filtered.sample(3,10100) == 0);
+    assert(filtered.sample(1,10400) == 0);
+    assert(filtered.settle(12400) == 0);
+    assert(filtered.sample(0,20000) == 0);
+    assert(filtered.sample(1,20100) == 0);
+    assert(filtered.sample(0,20400) == 0);
+    assert(filtered.settle(22400) == 1);
+    assert(filtered.settle(30000) == 0);
+    // Reversal uses the same filter and must not require another notch.
+    assert(filtered.sample(1,40000) == 0);
+    assert(filtered.sample(3,45000) == 0);
+    assert(filtered.settle(47000) == -1);
+    // Queued edges retain their timing; rapid deliberate rotation is counted.
+    int movements=0;
+    uint32_t timestamp=50000;
+    for (unsigned notch=0; notch<10; ++notch) {
+        const uint8_t middle=notch%2 ? 2 : 1;
+        const uint8_t end=notch%2 ? 3 : 0;
+        movements+=filtered.sample(middle,timestamp);
+        movements+=filtered.sample(end,timestamp+5000);
+        timestamp+=10000;
+    }
+    movements+=filtered.settle(timestamp);
+    assert(movements == 10);
+    // Debounce elapsed-time arithmetic remains correct at micros wraparound.
+    filtered.begin(3,UINT32_MAX-4000);
+    assert(filtered.sample(1,UINT32_MAX-3000) == 0);
+    assert(filtered.sample(0,UINT32_MAX-500) == 0);
+    assert(filtered.settle(1600) == 1);
     UiPreferences preferences;
     assert(preferences.valid()); preferences.ratioTenths = 0; assert(!preferences.valid());
     uint32_t target = 0;

@@ -23,7 +23,8 @@ int editValue = 0, strength = 0;
 char errorText[80]{};
 QueueHandle_t encoderEvents = nullptr, uiEvents = nullptr;
 struct UiEvent { int8_t turn = 0; Push push = Push::none; };
-Quadrature encoder;
+struct EncoderEdge { uint32_t micros; uint8_t state; };
+DebouncedQuadrature encoder;
 DebouncedPush button;
 std::atomic<bool> uiBusy{false};
 std::atomic<const char*> screenName{"brew"};
@@ -137,19 +138,22 @@ void click() {
     }
 }
 void encoderInterrupt(void*) {
-    const uint8_t state=(gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11);
+    const EncoderEdge edge{static_cast<uint32_t>(esp_timer_get_time()),
+        static_cast<uint8_t>((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11))};
     BaseType_t wake=pdFALSE;
-    xQueueSendFromISR(encoderEvents,&state,&wake);
+    xQueueSendFromISR(encoderEvents,&edge,&wake);
     if (wake) portYIELD_FROM_ISR();
 }
 void inputTask(void*) {
     while(true) {
         const bool enabled=!updateScreenActive();
-        uint8_t state;
-        while(xQueueReceive(encoderEvents,&state,0)==pdTRUE) {
-            const int delta=encoder.sample(state);
+        EncoderEdge edge;
+        while(xQueueReceive(encoderEvents,&edge,0)==pdTRUE) {
+            const int delta=encoder.sample(edge.state,edge.micros);
             if(enabled && delta) { UiEvent event; event.turn=delta; xQueueSend(uiEvents,&event,0); }
         }
+        const int delta=encoder.settle(static_cast<uint32_t>(esp_timer_get_time()));
+        if(enabled && delta) { UiEvent event; event.turn=delta; xQueueSend(uiEvents,&event,0); }
         const Push push=button.sample(gpio_get_level(GPIO_NUM_12)==0,esp_timer_get_time()/1000,enabled);
         if(push!=Push::none) { UiEvent event; event.push=push; xQueueSend(uiEvents,&event,0); }
         vTaskDelay(std::max<TickType_t>(1,pdMS_TO_TICKS(5)));
@@ -194,10 +198,11 @@ void startMenu() {
     input.pin_bit_mask=(1ULL<<10)|(1ULL<<11)|(1ULL<<12);
     input.mode=GPIO_MODE_INPUT; input.pull_up_en=GPIO_PULLUP_ENABLE;
     if(gpio_config(&input)!=ESP_OK)return;
-    encoderEvents=xQueueCreate(64,sizeof(uint8_t));
+    encoderEvents=xQueueCreate(64,sizeof(EncoderEdge));
     uiEvents=xQueueCreate(32,sizeof(UiEvent));
     if(!encoderEvents || !uiEvents)return;
-    encoder.begin((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11));
+    encoder.begin((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11),
+        static_cast<uint32_t>(esp_timer_get_time()));
     const esp_err_t installed=gpio_install_isr_service(0);
     if(installed==ESP_OK || installed==ESP_ERR_INVALID_STATE) {
         gpio_set_intr_type(GPIO_NUM_10,GPIO_INTR_ANYEDGE); gpio_set_intr_type(GPIO_NUM_11,GPIO_INTR_ANYEDGE);

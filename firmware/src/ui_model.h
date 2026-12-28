@@ -48,6 +48,30 @@ public:
     }
 };
 
+// Mechanical contacts and separate GPIO reads can briefly report a false AB
+// state. Preserve edge timestamps so a delayed task still debounces the actual
+// signal timing, rather than treating an entire queued burst as stable input.
+class DebouncedQuadrature {
+    Quadrature decoder;
+    uint8_t raw = 3, stable = 3;
+    uint32_t changed = 0;
+public:
+    void begin(uint8_t state, uint32_t now) {
+        raw = stable = state & 3; changed = now; decoder.begin(stable);
+    }
+    int settle(uint32_t now) {
+        if (stable == raw || static_cast<uint32_t>(now - changed) < 2000) return 0;
+        stable = raw;
+        return decoder.sample(stable);
+    }
+    int sample(uint8_t state, uint32_t now) {
+        const int movement = settle(now);
+        state &= 3;
+        if (state != raw) { raw = state; changed = now; }
+        return movement;
+    }
+};
+
 struct UiPreferences {
     uint32_t schema = 1;
     uint16_t ratioTenths = 600;
