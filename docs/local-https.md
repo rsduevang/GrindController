@@ -41,13 +41,34 @@ Windows uses the CA in the current user's Trusted Root store. Validate both
 the hostname and IP with a normal browser or `Invoke-WebRequest`, without a
 certificate-validation bypass.
 
-On iPhone/iPad, install the certificate profile, then open Settings → General
+On iPhone/iPad, open the S3's normal page in Safari and select **Download
+certificate for iPhone / iPad**. The device serves `/iphone.mobileconfig` with
+`application/x-apple-aspen-config` and an attachment filename, using the current
+installed public CA. GitHub's raw file view can render XML instead of starting
+profile installation. The direct S3 download needs no GitHub or OneDrive app.
+Check the certificate fingerprint against the OLED's Certificate trust screen
+before enabling trust. Install the certificate profile, then open Settings → General
 → About → Certificate Trust Settings and enable full trust for GrindController
 Local CA. [Apple's instructions](https://support.apple.com/en-us/102390).
 
 On Android, open certificate installation in the security/credential settings,
 choose CA certificate and select the `.cer` file. Menu labels vary between
 manufacturers and versions. [Google's certificate settings guide](https://support.google.com/pixelphone/answer/2844832?hl=en).
+
+## Remembered normal sign-in
+
+Normal QR and manual sign-in remember the browser for 30 days using a host-only
+`__Host-gc_owner` cookie with Secure, HttpOnly and SameSite=Strict. The password
+is retained only in page memory until the cookie is verified; passwords and
+tokens are never placed in localStorage/sessionStorage. Setup-interface sign-in
+does not issue or accept normal browser sessions.
+
+The S3 stores only hashes of independently random 256-bit session tokens, with
+issue/expiry times, for up to eight browsers. Sessions survive restart, require
+a valid device clock, and are invalidated on a saved owner-password change at
+startup. The oldest session is replaced when all slots are occupied. Sign out
+revokes that browser's saved token and clears its cookie. Existing mutation
+request-header checks remain required for cookie-authenticated requests.
 
 A self-signed/local CA cannot silently grant itself trust on a phone. Complete
 this once per client, then open Settings → Web access → Login QR on the OLED.
