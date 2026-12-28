@@ -59,6 +59,13 @@ httpd_handle_t server = nullptr;
 unsigned badLogins = 0;
 int64_t loginWindow = 0;
 BrowserSessions browserSessions;
+SemaphoreHandle_t browserSessionMutex=nullptr;
+struct SessionLock {
+    bool held=true;
+    SessionLock(){xSemaphoreTake(browserSessionMutex,portMAX_DELAY);}
+    void release(){if(held){held=false;xSemaphoreGive(browserSessionMutex);}}
+    ~SessionLock(){release();}
+};
 
 int randomBytes(void*, unsigned char* output, size_t count) {
     esp_fill_random(output, count);
@@ -245,7 +252,7 @@ bool saveBrowserSessions(const BrowserSessions& next) {
     if(saved)browserSessions=next;
     return saved;
 }
-int browserSessionIndex(httpd_req_t* request) {
+int browserSessionIndexUnlocked(httpd_req_t* request) {
     if(setupInterface(request))return -1;
     char cookie[1024];uint8_t token[32],digest[32];
     const size_t length=httpd_req_get_hdr_value_len(request,"Cookie");
@@ -259,17 +266,27 @@ int browserSessionIndex(httpd_req_t* request) {
         if(sessionAlive(browserSessions.entries[index],now) && mbedtls_ct_memcmp(digest,browserSessions.entries[index].digest,32)==0)return index;
     return -1;
 }
+int browserSessionIndex(httpd_req_t* request) {
+    if(!browserSessionMutex)return -1;
+    SessionLock lock;
+    return browserSessionIndexUnlocked(request);
+}
+bool basicAuthorized(httpd_req_t* request) {
+    char value[128]{};
+    const char* expected = setupInterface(request) ? setupAuthentication : authentication;
+    const size_t length=httpd_req_get_hdr_value_len(request,"Authorization");
+    const bool valid=length==std::strlen(expected) && length<sizeof(value) &&
+        httpd_req_get_hdr_value_str(request,"Authorization",value,sizeof(value))==ESP_OK &&
+        mbedtls_ct_memcmp(value,expected,length)==0;
+    eraseSecret(value,sizeof(value));
+    return valid;
+}
 bool authorized(httpd_req_t* request) {
     if(browserSessionIndex(request)>=0)return true;
     const int64_t now = esp_timer_get_time();
     if (now - loginWindow > 60000000) { badLogins = 0; loginWindow = now; }
     if (badLogins >= 10) { httpd_resp_set_status(request, "429 Too Many Requests"); httpd_resp_sendstr(request, "Try again in one minute"); return false; }
-    char value[128]{};
-    const char* expected = setupInterface(request) ? setupAuthentication : authentication;
-    size_t length = httpd_req_get_hdr_value_len(request, "Authorization");
-    if (length == std::strlen(expected) && length < sizeof(value) &&
-        httpd_req_get_hdr_value_str(request, "Authorization", value, sizeof(value)) == ESP_OK &&
-        mbedtls_ct_memcmp(value, expected, length) == 0) return true;
+    if(basicAuthorized(request))return true;
     ++badLogins;
     httpd_resp_set_status(request, "401 Unauthorized");
     httpd_resp_send(request, "Sign in as owner with the device setup password", HTTPD_RESP_USE_STRLEN);
@@ -297,21 +314,30 @@ esp_err_t browserLogin(httpd_req_t* request) {
         if(count<=0)return ESP_FAIL;
         received+=count;
     }
+    SessionLock lock;
+    const int existing=browserSessionIndexUnlocked(request);
+    // Recheck under the renewal lock: OLED revocation must not be undone by
+    // a cookie-only request that was authorized before the confirmation.
+    if(existing<0 && !basicAuthorized(request)) {
+        lock.release();
+        return httpd_resp_send_err(request,HTTPD_401_UNAUTHORIZED,"Sign in again");
+    }
     if(std::strcmp(request->uri,"/api/logout")==0) {
         httpd_resp_set_hdr(request,"Set-Cookie","__Host-gc_owner=; Path=/; Max-Age=0; Secure; HttpOnly; SameSite=Strict");
-        const int index=browserSessionIndex(request);
+        const int index=existing;
         if(index>=0) {
             BrowserSessions next=browserSessions;next.entries[index]=BrowserSession{};
             if(!saveBrowserSessions(next))return httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"Sign-out could not be saved");
         }
+        lock.release();
         return httpd_resp_sendstr(request,"Signed out");
     }
     const int64_t now=std::time(nullptr);
     if(!sessionClockReady(now))return httpd_resp_send_err(request,HTTPD_503_SERVICE_UNAVAILABLE,"Clock not ready; sign-in cannot be remembered yet");
     uint8_t token[32];esp_fill_random(token,sizeof(token));
     BrowserSessions next=browserSessions;
-    unsigned slot=0;
-    for(unsigned index=0;index<8;++index) {
+    unsigned slot=existing>=0?static_cast<unsigned>(existing):0;
+    for(unsigned index=0;existing<0 && index<8;++index) {
         if(!sessionAlive(next.entries[index],now)){slot=index;break;}
         if(next.entries[index].expires<next.entries[slot].expires)slot=index;
     }
@@ -324,6 +350,7 @@ esp_err_t browserLogin(httpd_req_t* request) {
         eraseSecret(value,sizeof(value));
         return httpd_resp_send_err(request,HTTPD_500_INTERNAL_SERVER_ERROR,"Remembered login could not be saved");
     }
+    lock.release();
     char cookie[192];std::snprintf(cookie,sizeof(cookie),"__Host-gc_owner=%s; Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Strict",value);
     httpd_resp_set_hdr(request,"Set-Cookie",cookie);
     const esp_err_t sent=httpd_resp_sendstr(request,"Browser remembered for 30 days");
@@ -338,13 +365,14 @@ body{font-family:system-ui;max-width:740px;margin:40px auto;padding:0 20px;backg
 <section><h2>Firmware updates</h2><label>Allow Firmware Update <select id="permission"><option value="yes">Yes</option><option value="no">No</option></select></label><p>Updates install automatically while idle. The water scale updates first, followed by the controller after the scale reconnects.</p></section><p id="notice" role="status"></p>
 <section><h2>Wi-Fi recovery</h2><button id="reset-wifi">Reset paired Wi-Fi setup</button><p>This clears only the saved Wi-Fi connection on both boards. The paired identity, browser passwords and firmware remain stored. Join the protected setup hotspot to configure Wi-Fi again.</p></section><section id="browser-session"><p id="remembered">Normal sign-in remembers this browser for 30 days.</p><button id="logout">Sign out of this browser</button></section></main><p id="login-notice" role="status"></p>
 <script>
-let authorization='',session=false;const setupContext=location.hostname==='192.168.4.1';const notice=document.querySelector('#notice');const authHeaders=()=>authorization?{Authorization:authorization}:{};document.querySelector('#browser-session').hidden=setupContext;async function post(path,body){const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{...authHeaders(),'Content-Type':'application/json','X-Grind-Request':'1'},body:JSON.stringify(body)});const text=await r.text();notice.textContent=text;if(!r.ok)throw Error(text)}
+let authorization='',session=false,renewAt=0,remembering=false;const setupContext=location.hostname==='192.168.4.1';const notice=document.querySelector('#notice');const authHeaders=()=>authorization?{Authorization:authorization}:{};document.querySelector('#browser-session').hidden=setupContext;async function post(path,body){const r=await fetch(path,{method:'POST',credentials:'same-origin',headers:{...authHeaders(),'Content-Type':'application/json','X-Grind-Request':'1'},body:JSON.stringify(body)});const text=await r.text();notice.textContent=text;if(!r.ok)throw Error(text)}
 document.querySelector('#wifi').onsubmit=async e=>{e.preventDefault();const f=e.target;try{await post('/api/wifi',{ssid:f.ssid.value,password:f.password.value});f.password.value=''}catch(e){notice.textContent=e.message}};
 document.querySelector('#setup').onclick=()=>post('/api/setup',{}).catch(e=>notice.textContent=e.message);
 document.querySelector('#reset-wifi').onclick=()=>{if(confirm('Clear the saved Wi-Fi connection on both boards? You will need to join the protected setup hotspot.'))post('/api/reset-wifi',{confirm:'reset paired wifi'}).catch(e=>notice.textContent=e.message)};
 document.querySelector('#permission').onchange=e=>post('/api/permission',{allow:e.target.value==='yes'}).catch(e=>notice.textContent=e.message);
-async function refresh(quiet=false){if(!authorization&&!session)return false;try{const r=await fetch('/api/status',{credentials:'same-origin',cache:'no-store',headers:authHeaders()});if(!r.ok){authorization='';session=false;document.querySelector('#signin').hidden=false;document.querySelector('#protected').hidden=true;if(quiet)return false;throw Error('Sign-in failed. Check the password shown on the display.')}const s=await r.json();document.querySelector('#signin').hidden=true;document.querySelector('#protected').hidden=false;document.querySelector('#login-notice').textContent='';document.querySelector('#status').textContent=`GrindControllerS3\nWi-Fi: ${s.ssid||'Disconnected'}\nIP: ${s.ip||'Unavailable'}\nVersion: ${s.version}\n\nGrindControllerC3\nWi-Fi: ${s.peer_online?s.peer.ssid:'Disconnected'}\nIP: ${s.peer_online?s.peer.ip:'Unavailable'}\nVersion: ${s.peer.version||'Unknown'}\n\n${s.setup}\nOTA: ${s.ota} (${s.progress}%)`;if(document.activeElement.id!=='permission')document.querySelector('#permission').value=s.allow?'yes':'no';return true}catch(e){document.querySelector('#login-notice').textContent=e.message;return false}}setInterval(()=>refresh(),3000);
-async function signIn(){if(!await refresh()||setupContext)return;try{const r=await fetch('/api/session',{method:'POST',credentials:'same-origin',headers:{...authHeaders(),'X-Grind-Request':'1'}});if(!r.ok)throw Error(await r.text());const probe=await fetch('/api/status',{credentials:'same-origin',cache:'no-store',headers:{}});if(!probe.ok)throw Error('This browser did not save its login cookie');session=true;authorization='';document.querySelector('#remembered').textContent='This browser is remembered for 30 days.'}catch(e){document.querySelector('#remembered').textContent='Signed in, but not remembered: '+e.message}}
+async function refresh(quiet=false){if(!authorization&&!session)return false;try{const r=await fetch('/api/status',{credentials:'same-origin',cache:'no-store',headers:authHeaders()});if(!r.ok){authorization='';session=false;document.querySelector('#signin').hidden=false;document.querySelector('#protected').hidden=true;if(quiet)return false;throw Error('Sign-in failed. Check the password shown on the display.')}const s=await r.json();document.querySelector('#signin').hidden=true;document.querySelector('#protected').hidden=false;document.querySelector('#login-notice').textContent='';document.querySelector('#status').textContent=`GrindControllerS3\nWi-Fi: ${s.ssid||'Disconnected'}\nIP: ${s.ip||'Unavailable'}\nVersion: ${s.version}\n\nGrindControllerC3\nWi-Fi: ${s.peer_online?s.peer.ssid:'Disconnected'}\nIP: ${s.peer_online?s.peer.ip:'Unavailable'}\nVersion: ${s.peer.version||'Unknown'}\n\n${s.setup}\nOTA: ${s.ota} (${s.progress}%)`;if(document.activeElement.id!=='permission')document.querySelector('#permission').value=s.allow?'yes':'no';if(session&&!setupContext&&!remembering&&Date.now()>=renewAt)await rememberBrowser();return true}catch(e){document.querySelector('#login-notice').textContent=e.message;return false}}setInterval(()=>refresh(),3000);
+async function rememberBrowser(){if(remembering)return;remembering=true;renewAt=Date.now()+60000;try{const r=await fetch('/api/session',{method:'POST',credentials:'same-origin',headers:{...authHeaders(),'X-Grind-Request':'1'}});if(!r.ok)throw Error(await r.text());const probe=await fetch('/api/status',{credentials:'same-origin',cache:'no-store',headers:{}});if(!probe.ok)throw Error('This browser did not save its login cookie');session=true;authorization='';renewAt=Date.now()+86400000;document.querySelector('#remembered').textContent='This browser is remembered for 30 days. Returning renews the 30 days.'}catch(e){document.querySelector('#remembered').textContent='Signed in, but not remembered: '+e.message}finally{remembering=false}}
+async function signIn(){if(await refresh()&&!setupContext)await rememberBrowser()}
 document.querySelector('#login').onsubmit=e=>{e.preventDefault();authorization='Basic '+btoa(e.target.username.value+':'+e.target.password.value);e.target.password.value='';signIn()};
 document.querySelector('#logout').onclick=async()=>{try{await post('/api/logout',{});authorization='';session=false;document.querySelector('#signin').hidden=false;document.querySelector('#protected').hidden=true;document.querySelector('#login-notice').textContent='Signed out of this browser.'}catch(e){notice.textContent=e.message}};
 {const qr=new URLSearchParams(location.hash.slice(1));history.replaceState(null,'',location.pathname);const scope=qr.get('s')||'setup';if(((setupContext&&scope==='setup')||(!setupContext&&scope==='owner'))&&qr.get('u')==='owner'&&qr.get('p')){authorization='Basic '+btoa('owner:'+qr.get('p'));qr.delete('p');signIn()}else if(!setupContext){session=true;refresh(true)}}
@@ -501,6 +529,13 @@ esp_err_t iphoneProfile(httpd_req_t* request) {
 } // namespace
 
 const char* ownerPassword() { return accessWords.browser; }
+bool signOutAllBrowsers() {
+    if(!controller || !browserSessionMutex)return false;
+    SessionLock lock;
+    BrowserSessions cleared;
+    std::memcpy(cleared.ownerDigest,browserSessions.ownerDigest,sizeof(cleared.ownerDigest));
+    return saveBrowserSessions(cleared);
+}
 const char* setupPassword() { return accessWords.setup; }
 const char* hotspotPassword() { return accessWords.hotspot; }
 const char* ownerCertificate() { return localTlsReady ? localTls.certificate : identity.certificate; }
@@ -542,6 +577,8 @@ void ownerCredentials() {
 esp_err_t startOwnerInterface() {
     if (!controller) return ESP_OK;
     if (!createIdentity() || !createAccessWords()) return ESP_FAIL;
+    browserSessionMutex=xSemaphoreCreateMutex();
+    if(!browserSessionMutex)return ESP_ERR_NO_MEM;
     loadLocalTls();
     loadBrowserSessions();
     if(mdns_init()==ESP_OK) { mdns_hostname_set("gc-s3");mdns_instance_name_set("GC-S3");mdns_service_add("GC-S3 settings","_https","_tcp",443,nullptr,0); }

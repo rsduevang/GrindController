@@ -63,12 +63,23 @@ is retained only in page memory until the cookie is verified; passwords and
 tokens are never placed in localStorage/sessionStorage. Setup-interface sign-in
 does not issue or accept normal browser sessions.
 
+Each successful return renews the 30-day window and rotates the token in the
+same browser slot. A page left open renews at most once per day, rather than
+writing flash on every status refresh. Regular use therefore stays signed in;
+30 days without use requires a fresh sign-in.
+
 The S3 stores only hashes of independently random 256-bit session tokens, with
 issue/expiry times, for up to eight browsers. Sessions survive restart, require
 a valid device clock, and are invalidated on a saved owner-password change at
 startup. The oldest session is replaced when all slots are occupied. Sign out
 revokes that browser's saved token and clears its cookie. Existing mutation
 request-header checks remain required for cookie-authenticated requests.
+
+On the OLED, Settings → Web access → Sign out browsers asks for confirmation
+(No by default). Yes persistently revokes all remembered sessions. Renewal and
+revocation share a lock so a previously authorized cookie-only renewal cannot
+recreate a revoked login. Wi-Fi, recipe settings, passwords and OTA permission
+remain unchanged. A fresh QR/password sign-in is still permitted.
 
 A self-signed/local CA cannot silently grant itself trust on a phone. Complete
 this once per client, then open Settings → Web access → Login QR on the OLED.

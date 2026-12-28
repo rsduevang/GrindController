@@ -14,7 +14,7 @@
 namespace grind {
 namespace {
 enum class Page : unsigned { brew, settings, recipe, firmware, wifi, web, display, language,
-    ratio, lighter, stronger, strength, permission, font, resetWifi, water, beans,
+    ratio, lighter, stronger, strength, permission, font, resetWifi, logoutAll, water, beans,
     s3, c3, normalQr, setupQr, normalAccess, setupAccess, hotspot, versions, certificate, error, count };
 Page page = Page::brew, errorReturn = Page::brew;
 Page returnTo[static_cast<unsigned>(Page::count)]{};
@@ -45,13 +45,13 @@ constexpr const char* fontNames[] = {"ProFont","Helvetica","6x10"};
 unsigned& selection() { return selections[static_cast<unsigned>(page)]; }
 const char* tr(const char* english, const char* danish) { return preferences.language ? english : danish; }
 bool editing() { return page == Page::ratio || page == Page::lighter || page == Page::stronger ||
-    page == Page::permission || page == Page::font || page == Page::language || page == Page::resetWifi; }
+    page == Page::permission || page == Page::font || page == Page::language || page == Page::resetWifi || page == Page::logoutAll; }
 bool listPage() { return page == Page::brew || page == Page::settings || page == Page::recipe || page == Page::firmware ||
     page == Page::wifi || page == Page::web || page == Page::display || page == Page::strength; }
 unsigned itemCount() {
     switch (page) {
     case Page::brew: return 4; case Page::settings: return 7; case Page::recipe: return 3;
-    case Page::firmware: return 2; case Page::wifi: return 7; case Page::web: return 3;
+    case Page::firmware: return 2; case Page::wifi: return 7; case Page::web: return 4;
     case Page::display: return 1; case Page::strength: return 3; default: return 0;
     }
 }
@@ -74,7 +74,7 @@ void enter(Page next) {
     if (page == Page::stronger) editValue = preferences.stronger;
     if (page == Page::permission) editValue = allowUpdate ? 1 : 0;
     if (page == Page::language) editValue = preferences.language;
-    if (page == Page::resetWifi) editValue = 0;
+    if (page == Page::resetWifi || page == Page::logoutAll) editValue = 0;
     if (page == Page::font) {
         editValue = 0;
         for (unsigned i=0;i<3;++i) if (!std::strcmp(displayFontName(),fontNames[i])) editValue = i;
@@ -111,6 +111,7 @@ void click() {
         if (page == Page::permission) success=setUpdatePermission(editValue != 0);
         if (page == Page::font) success=configureDisplay(fontKeys[editValue],false);
         if (page == Page::resetWifi && editValue) success=queueNetworkReset();
+        if (page == Page::logoutAll && editValue) success=signOutAllBrowsers();
         if (success) page=parent(); else error(tr("Save failed / busy","Kan ikke gemme"));
         return;
     }
@@ -142,6 +143,7 @@ void click() {
         if (selected==0) { if (networkConnected()) enter(Page::normalQr); else error(tr("Connect Wi-Fi first","Tilslut Wi-Fi")); }
         if (selected==1) enter(Page::normalAccess);
         if (selected==2) enter(Page::certificate);
+        if (selected==3) enter(Page::logoutAll);
         break;
     case Page::display: enter(Page::font); break;
     case Page::strength: strength=static_cast<int>(selected)-1; page=parent(); break;
@@ -191,7 +193,7 @@ void item(char* output,size_t capacity,unsigned index) {
     case Page::recipe: { const char* labels[]={tr("Base ratio","Grundopskrift"),tr("Lighter percent","Mildere procent"),tr("Stronger percent","Stærkere procent")}; value=labels[index]; break; }
     case Page::firmware: value=index?tr("Versions / status","Versioner / status"):tr("Allow update","Tillad opdatering"); break;
     case Page::wifi: { const char* labels[]={"GC-S3 status","GC-C3 status",tr("Open setup hotspot","Åbn Wi-Fi-setup"),tr("Hotspot details","Hotspotdetaljer"),tr("Setup page QR","Setup-side QR"),tr("Setup User / Pass","Setup User / Pass"),tr("Reset paired Wi-Fi","Nulstil parrets Wi-Fi")}; value=labels[index]; break; }
-    case Page::web: { const char* labels[]={tr("Login QR","Login QR"),"User / Pass",tr("Certificate trust","Certifikat")}; value=labels[index]; break; }
+    case Page::web: { const char* labels[]={tr("Login QR","Login QR"),"User / Pass",tr("Certificate trust","Certifikat"),tr("Sign out browsers","Log browsere ud")}; value=labels[index]; break; }
     case Page::display: value=tr("Font","Skrifttype"); break;
     case Page::strength:
         if(index==0) { std::snprintf(output,capacity,"%s -%u%%",tr("Lighter","Mildere"),preferences.lighter); return; }
@@ -277,7 +279,7 @@ void menuFrame(UiFrame& frame) {
     if(editing()) {
         const char* title=page==Page::ratio?tr("Base ratio","Grundopskrift"):page==Page::lighter?tr("Lighter","Mildere"):
             page==Page::stronger?tr("Stronger","Stærkere"):page==Page::permission?tr("Allow update","Tillad opdatering"):
-            page==Page::font?tr("Font","Skrifttype"):page==Page::language?tr("Language","Sprog"):tr("Reset paired Wi-Fi?","Nulstil Wi-Fi?");
+            page==Page::font?tr("Font","Skrifttype"):page==Page::language?tr("Language","Sprog"):page==Page::logoutAll?tr("Sign out all?","Log alle ud?"):tr("Reset paired Wi-Fi?","Nulstil Wi-Fi?");
         line(frame,0,title);
         if(page==Page::ratio)std::snprintf(frame.lines[1],96,"%d%c%d g/L",editValue/10,preferences.language?'.':',',editValue%10);
         else if(page==Page::lighter || page==Page::stronger)std::snprintf(frame.lines[1],96,"%d%%",editValue);

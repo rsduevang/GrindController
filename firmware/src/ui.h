@@ -15,4 +15,5 @@ const char* normalBrowserUrl();
 const char* ownerCaCertificate();
 const char* ownerCaFingerprint();
 bool installOwnerCertificate(const char* certificate, const char* ca);
+bool signOutAllBrowsers();
 } // namespace grind

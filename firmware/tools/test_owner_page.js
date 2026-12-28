@@ -9,10 +9,10 @@ const secret='maple-river-lantern-coffee42';
 const basic='Basic '+Buffer.from('owner:'+secret).toString('base64');
 const qr=scope=>'#u=owner&p='+secret+'&s='+scope;
 async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPassword=false,cookieBlocked=false,rememberFailure=false}={}) {
- const nodes=new Map(),calls=[],timers=[];let cleared=false,cookie=savedCookie;
+ const nodes=new Map(),calls=[],timers=[];let cleared=false,cookie=savedCookie,clock=1800000000000;
  const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{hidden:selector==='#protected',textContent:'',value:''});return nodes.get(selector)};
  const flush=async()=>{for(let i=0;i<4;i++)await new Promise(resolve=>setImmediate(resolve))};
- const context={URLSearchParams,location:{hostname,pathname:'/',hash},history:{replaceState(_s,_t,url){assert.equal(url,'/');cleared=true}},document:{querySelector:node,activeElement:{id:''}},btoa:text=>Buffer.from(text,'latin1').toString('base64'),setInterval:callback=>timers.push(callback),confirm:()=>false,
+ const context={Date:{now:()=>clock},URLSearchParams,location:{hostname,pathname:'/',hash},history:{replaceState(_s,_t,url){assert.equal(url,'/');cleared=true}},document:{querySelector:node,activeElement:{id:''}},btoa:text=>Buffer.from(text,'latin1').toString('base64'),setInterval:callback=>timers.push(callback),confirm:()=>false,
  fetch:async(url,options)=>{
   assert(cleared,'Clear QR credentials before all requests');assert.equal(options.credentials,'same-origin');
   if(options.headers.Authorization)assert.equal(options.headers.Authorization,basic);
@@ -25,7 +25,7 @@ async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPass
   throw Error('Unexpected request '+url);
  }};
  vm.runInNewContext(script,context);await flush();
- return{nodes,node,calls,timers,flush,get cookie(){return cookie}};
+ return{nodes,node,calls,timers,flush,advanceDay(){clock+=86400001},get cookie(){return cookie}};
 }
 (async()=>{
  for(const hostname of ['gc-s3.local','192.168.0.148']) {
@@ -36,6 +36,9 @@ async function page({hostname='gc-s3.local',hash='',savedCookie=false,rejectPass
  }
  const returning=await page({savedCookie:true});
  assert.equal(returning.node('#protected').hidden,false);assert.equal(returning.calls[0].headers.Authorization,undefined);
+ assert.deepEqual(returning.calls.map(c=>c.url),['/api/status','/api/session','/api/status'],'Returning renews the 30 days');
+ await returning.timers[0]();assert.equal(returning.calls.filter(c=>c.url==='/api/session').length,1,'No flash writes on every poll');
+ returning.advanceDay();await returning.timers[0]();assert.equal(returning.calls.filter(c=>c.url==='/api/session').length,2,'Active browsers renew at most daily');
  await returning.node('#logout').onclick();assert.equal(returning.cookie,false);assert.equal(returning.node('#protected').hidden,true);
  const fresh=await page();assert.equal(fresh.node('#protected').hidden,true);assert.equal(fresh.node('#login-notice').textContent,'');
  await fresh.timers[0]();assert.equal(fresh.calls.length,1,'No repeated anonymous probes');

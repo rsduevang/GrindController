@@ -12,6 +12,8 @@ or grinder connected. ProFont is the selected font.
   for two seconds to open Settings from Brew, or go back/cancel elsewhere.
 - A hold consumes its release. Saving or opening a page cannot carry that
   press into another action. A held button at startup must be released first.
+- Settings → Web access → Sign out browsers revokes all remembered browser
+  sessions after a Yes/No confirmation, default No. Hold cancels the action.
 - Confirmed values are saved; turning alone is a preview. Failed saves leave
   the confirmed value intact and show an error.
 - Updates temporarily own the screen through peer restart, retries and S3
