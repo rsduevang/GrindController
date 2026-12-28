@@ -10,6 +10,8 @@ import hashlib
 import ipaddress
 import json
 import os
+import plistlib
+import uuid
 from pathlib import Path
 import socket
 import ssl
@@ -77,7 +79,28 @@ def main():
     ca_der = ca.public_bytes(serialization.Encoding.DER)
     public.write_bytes(ca_der)
     (ca_dir/'ca.cer').write_bytes(ca_der)
+    profile_file = public.with_name('GrindController-Local-HTTPS.mobileconfig')
+    existing_profile = plistlib.loads(profile_file.read_bytes()) if profile_file.exists() else None
+    if not existing_profile or existing_profile['PayloadContent'][0]['PayloadContent'] != ca_der:
+        identifier = hashlib.sha256(ca_der).hexdigest()
+        profile = {
+            'PayloadType':'Configuration', 'PayloadVersion':1,
+            'PayloadIdentifier':'local.grindcontroller.https.trust',
+            'PayloadUUID':str(uuid.uuid5(uuid.NAMESPACE_URL,'grindcontroller-profile:'+identifier)),
+            'PayloadDisplayName':'GrindController Local HTTPS',
+            'PayloadDescription':'Trust the owner-controlled local CA for gc-s3.local and private controller IPs. Contains only the public CA certificate.',
+            'PayloadContent':[{
+                'PayloadType':'com.apple.security.root', 'PayloadVersion':1,
+                'PayloadIdentifier':'local.grindcontroller.https.ca',
+                'PayloadUUID':str(uuid.uuid5(uuid.NAMESPACE_URL,'grindcontroller-root:'+identifier)),
+                'PayloadDisplayName':'GrindController Local CA',
+                'PayloadCertificateFileName':'GrindController-Local-CA.cer',
+                'PayloadContent':ca_der,
+            }],
+        }
+        profile_file.write_bytes(plistlib.dumps(profile))
     print('Local CA public certificate:',public)
+    print('iPhone/iPad public trust profile:',profile_file)
     print('CA SHA256:',hashlib.sha256(ca_der).hexdigest())
     print('Server names: gc-s3.local,',args.ip,', 192.168.4.1; validity: one year')
     if args.prepare_only:
