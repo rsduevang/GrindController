@@ -32,18 +32,25 @@ public:
 class Quadrature {
     uint8_t previous = 3;
     int quarters = 0;
+    bool armed = true;
 public:
-    void begin(uint8_t state) { previous = state & 3; quarters = 0; }
+    void begin(uint8_t state) { previous = state & 3; quarters = 0; armed = previous == 3; }
     int sample(uint8_t state) {
         constexpr int8_t delta[] = {0,-1,1,0,1,0,0,-1,-1,0,0,1,0,1,-1,0};
         state &= 3;
-        if ((previous ^ state) == 3) quarters = 0;
-        else quarters += delta[(previous << 2) | state];
+        const uint8_t before = previous;
         previous = state;
-        // This OLED's EC11 has detents at both 00 and 11: two valid Gray-code
-        // transitions per notch, rather than a full four-transition cycle.
-        if (quarters >= 2) { quarters = 0; return 1; }
-        if (quarters <= -2) { quarters = 0; return -1; }
+        if ((before ^ state) == 3 || !armed) {
+            quarters = 0; armed = state == 3; return 0;
+        }
+        quarters += delta[(before << 2) | state];
+        // Captured physical notches return to 11 after all four transitions.
+        // Emit only at that detent: partial travel/reversal cannot move a menu.
+        if (state == 3) {
+            const int movement = quarters == 4 ? 1 : quarters == -4 ? -1 : 0;
+            quarters = 0;
+            return movement;
+        }
         return 0;
     }
 };

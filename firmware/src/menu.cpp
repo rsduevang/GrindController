@@ -25,6 +25,7 @@ char errorText[80]{};
 QueueHandle_t encoderEvents = nullptr, uiEvents = nullptr;
 struct UiEvent { int8_t turn = 0; Push push = Push::none; };
 struct EncoderEdge { uint32_t micros; uint8_t state; };
+volatile uint8_t lastEncoderState = 3;
 DebouncedQuadrature encoder;
 DebouncedPush button;
 struct EncoderTrace { uint32_t micros; uint8_t state; int8_t movement; };
@@ -150,6 +151,10 @@ void click() {
 void encoderInterrupt(void*) {
     const EncoderEdge edge{static_cast<uint32_t>(esp_timer_get_time()),
         static_cast<uint8_t>((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11))};
+    // Chattering contacts can trigger many interrupts with the same sampled AB
+    // state. Do not let duplicates crowd genuine transitions out of the queue.
+    if (edge.state==lastEncoderState) return;
+    lastEncoderState=edge.state;
     BaseType_t wake=pdFALSE;
     if (xQueueSendFromISR(encoderEvents,&edge,&wake)!=pdTRUE) ++edgeDropped;
     if (wake) portYIELD_FROM_ISR();
@@ -215,7 +220,8 @@ void startMenu() {
     uiEvents=xQueueCreate(32,sizeof(UiEvent));
     encoderTrace=xQueueCreate(512,sizeof(EncoderTrace));
     if(!encoderEvents || !uiEvents || !encoderTrace)return;
-    encoder.begin((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11),
+    lastEncoderState=(gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11);
+    encoder.begin(lastEncoderState,
         static_cast<uint32_t>(esp_timer_get_time()));
     const esp_err_t installed=gpio_install_isr_service(0);
     if(installed==ESP_OK || installed==ESP_ERR_INVALID_STATE) {
