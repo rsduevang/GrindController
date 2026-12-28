@@ -1,4 +1,5 @@
 #include "device.h"
+#include "ui.h"
 #include "ota_policy.h"
 #include "../../diagnostics/src/checks.h"
 
@@ -236,6 +237,7 @@ bool saveAccessPoint(cJSON* root) {
 
 void processLine() {
     if (std::strcmp(serialLine, "status") == 0) { report(); return; }
+    if (std::strcmp(serialLine, "encoder") == 0) { traceEncoder(); return; }
     if (std::strcmp(serialLine, "owner") == 0) { ownerCredentials(); return; }
     if (!operating || esp_timer_get_time() >= provisionUntil) {
         ESP_LOGW(tag, "Physical provisioning window required");
@@ -445,6 +447,7 @@ extern "C" void app_main() {
     initializeAutomaticUpdate();
     if (operating && controller) {
         startDisplay();
+        startMenu();
         if (startOwnerInterface() != ESP_OK) ESP_LOGE(tag, "Owner HTTPS interface could not start");
     }
     uint8_t mac[6]{};
@@ -461,7 +464,7 @@ extern "C" void app_main() {
         servicePeer();
         if (operating) {
             serviceWifiSetup();
-            if (controller) { serviceOwnerInterface(); serviceDisplay(); }
+            if (controller) { serviceMenu(); serviceOwnerInterface(); serviceDisplay(); }
             serviceAutomaticUpdate(settingsSnapshot(), minimumVersion);
         }
         if (now >= nextReport) { report(); nextReport = now + 5000000; }

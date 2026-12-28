@@ -2,9 +2,9 @@
 #include <cassert>
 #include <cstdio>
 
-void fixture(const char* path, const char* password) {
+void fixture(const char* path, const char* password, bool normal=false) {
     uint8_t qr[grind::setupQrBufferSize]{};
-    assert(grind::encodeSetupQr(password, qr));
+    assert(normal ? grind::encodeLoginQr("https://gc-s3.local/","owner",password,"owner",qr) : grind::encodeSetupQr(password, qr));
     assert(qrcodegen_getSize(qr) + 8 <= 64);
     FILE* image = std::fopen(path, "wb");
     assert(image);
@@ -16,6 +16,7 @@ void fixture(const char* path, const char* password) {
 }
 
 int main() {
+    fixture("/tmp/grind-normal-qr.pgm", "maple-river-lantern-coffee42", true);
     // Synthetic credentials only; decode the actual inverted OLED raster.
     fixture("/tmp/grind-setup-qr.pgm", "maple-river-lantern-coffee42");
     fixture("/tmp/grind-setup-escaped.pgm", "Abc;def\\ghi");

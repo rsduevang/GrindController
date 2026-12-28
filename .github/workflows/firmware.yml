@@ -16,7 +16,7 @@ jobs:
       fail-fast: false
       matrix:
         board: [s3, c3]
-        version: ['0.0.7', '0.0.8']
+        version: ['0.0.14']
     env:
       GRIND_VERSION: ${{ matrix.version }}
     defaults:
@@ -28,6 +28,9 @@ jobs:
         with:
           python-version: '3.11'
       - run: g++ -std=c++11 -Wall -Wextra -Werror test_policy.cpp -o /tmp/grind-policy && /tmp/grind-policy
+      - run: g++ -std=c++11 -Wall -Wextra -Werror test_ui.cpp -o /tmp/grind-ui && /tmp/grind-ui
+      - run: g++ -std=c++11 -Wall -Wextra -Werror test_browser_session.cpp -o /tmp/grind-browser-session && /tmp/grind-browser-session
+      - run: g++ -std=c++11 -Wall -Wextra -Werror test_trust_profile.cpp -o /tmp/grind-trust-profile && /tmp/grind-trust-profile && python tools/test_trust_profile.py
       - run: node tools/test_owner_page.js
       - run: python tools/build_fonts.py && git diff --exit-code -- src/vendor/font_data.h
       - name: Decode setup Wi-Fi QR independently

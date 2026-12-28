@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>PayloadContent</key>
+	<array>
+		<dict>
+			<key>PayloadCertificateFileName</key>
+			<string>GrindController-Local-CA.cer</string>
+			<key>PayloadContent</key>
+			<data>
+			MIIBuTCCAV6gAwIBAgIUHyXO95zNs3vikTjU7BcZITmnjV8wCgYI
+			KoZIzj0EAwIwIzEhMB8GA1UEAwwYR3JpbmRDb250cm9sbGVyIExv
+			Y2FsIENBMB4XDTI2MTIyNjIxMDkxN1oXDTM2MTIyNDIxMDkxN1ow
+			IzEhMB8GA1UEAwwYR3JpbmRDb250cm9sbGVyIExvY2FsIENBMFkw
+			EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEAvnKy9VYjpS58Z/+m4yJ
+			pkvXr1Rv3oCaK5YwfNVKzvewWb86m2pXQLdC+tUBMvznutrg4c2B
+			kBqYaIFckR8ZrqNwMG4wEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNV
+			HQ8BAf8EBAMCAQYwKQYDVR0eAQH/BB8wHaAbMA2CC2djLXMzLmxv
+			Y2FsMAqHCMCoAAD//wAAMB0GA1UdDgQWBBTT6hgQuU9PE+NgDbsf
+			OUcRr9xMoDAKBggqhkjOPQQDAgNJADBGAiEApTJbX1AcceT/ui2e
+			U8drNjbLjw0stQm4BJp8aZdC0NACIQCOJNLEBN9Uu4pt84s9zpAT
+			23M/xILTtZR/ermOxeP0Zg==
+			</data>
+			<key>PayloadDisplayName</key>
+			<string>GrindController Local CA</string>
+			<key>PayloadIdentifier</key>
+			<string>local.grindcontroller.https.ca</string>
+			<key>PayloadType</key>
+			<string>com.apple.security.root</string>
+			<key>PayloadUUID</key>
+			<string>5b33c84e-4086-4aea-9bc7-34a258db01fb</string>
+			<key>PayloadVersion</key>
+			<integer>1</integer>
+		</dict>
+	</array>
+	<key>PayloadDescription</key>
+	<string>Trust the owner-controlled local CA for gc-s3.local and private controller IPs. Contains only the public CA certificate.</string>
+	<key>PayloadDisplayName</key>
+	<string>GrindController Local HTTPS</string>
+	<key>PayloadIdentifier</key>
+	<string>local.grindcontroller.https.trust</string>
+	<key>PayloadType</key>
+	<string>Configuration</string>
+	<key>PayloadUUID</key>
+	<string>60d3b3f6-99c5-4a67-8da2-8e82f900bba3</string>
+	<key>PayloadVersion</key>
+	<integer>1</integer>
+</dict>
+</plist>
