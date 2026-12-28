@@ -49,7 +49,8 @@ PeerStatus remote;
 Settings savedNetwork;
 AccessPoint savedAccessPoint;
 std::atomic<bool> configured{false}, switching{false};
-bool paired = false, sntpStarted = false;
+bool paired = false;
+std::atomic<bool> sntpStarted{false};
 uint8_t peerMac[6]{};
 uint8_t messageKey[16]{};
 uint32_t boot = 0, sequence = 0, remoteBoot = 0, remoteSequence = 0;
@@ -74,6 +75,7 @@ void onEvent(void*, esp_event_base_t base, int32_t id, void* data) {
     }
     if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         connected = true;
+        if(sntpStarted && esp_netif_sntp_start()!=ESP_OK)ESP_LOGW(tag,"Clock synchronization could not start");
         ESP_LOGI(tag, "Wi-Fi connected");
     }
 }
@@ -187,6 +189,11 @@ esp_err_t startNetwork(const Settings& settings, const AccessPoint& preferred) {
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     station = esp_netif_create_default_wifi_sta();
     if (!station) return ESP_ERR_NO_MEM;
+    // Browser-session expiry needs a clock even when firmware updates are No.
+    // Start asynchronously only after an IP is obtained; never block menu input.
+    esp_sntp_config_t clock = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    clock.start=false;
+    sntpStarted=esp_netif_sntp_init(&clock)==ESP_OK;
     ESP_ERROR_CHECK(esp_netif_set_hostname(station, deviceName));
     if (controller && !esp_netif_create_default_wifi_ap()) return ESP_ERR_NO_MEM;
     wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
