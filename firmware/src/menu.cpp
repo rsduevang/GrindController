@@ -6,6 +6,7 @@
 #include <cstring>
 #include <driver/gpio.h>
 #include <esp_app_desc.h>
+#include <esp_log.h>
 #include <esp_timer.h>
 #include <freertos/queue.h>
 #include <nvs.h>
@@ -26,6 +27,15 @@ struct UiEvent { int8_t turn = 0; Push push = Push::none; };
 struct EncoderEdge { uint32_t micros; uint8_t state; };
 DebouncedQuadrature encoder;
 DebouncedPush button;
+struct EncoderTrace { uint32_t micros; uint8_t state; int8_t movement; };
+QueueHandle_t encoderTrace = nullptr;
+std::atomic<int64_t> traceUntil{0};
+std::atomic<unsigned> traceDropped{0}, edgeDropped{0};
+void recordEncoder(uint32_t micros, uint8_t state, int movement) {
+    if (esp_timer_get_time() >= traceUntil.load()) return;
+    const EncoderTrace record{micros,state,static_cast<int8_t>(movement)};
+    if (xQueueSend(encoderTrace,&record,0)!=pdTRUE) ++traceDropped;
+}
 std::atomic<bool> uiBusy{false};
 std::atomic<const char*> screenName{"brew"};
 std::atomic<unsigned> currentSelection{0};
@@ -141,7 +151,7 @@ void encoderInterrupt(void*) {
     const EncoderEdge edge{static_cast<uint32_t>(esp_timer_get_time()),
         static_cast<uint8_t>((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11))};
     BaseType_t wake=pdFALSE;
-    xQueueSendFromISR(encoderEvents,&edge,&wake);
+    if (xQueueSendFromISR(encoderEvents,&edge,&wake)!=pdTRUE) ++edgeDropped;
     if (wake) portYIELD_FROM_ISR();
 }
 void inputTask(void*) {
@@ -149,10 +159,13 @@ void inputTask(void*) {
         const bool enabled=!updateScreenActive();
         EncoderEdge edge;
         while(xQueueReceive(encoderEvents,&edge,0)==pdTRUE) {
+            recordEncoder(edge.micros,edge.state,0);
             const int delta=encoder.sample(edge.state,edge.micros);
+            if(delta)recordEncoder(edge.micros,4,delta);
             if(enabled && delta) { UiEvent event; event.turn=delta; xQueueSend(uiEvents,&event,0); }
         }
         const int delta=encoder.settle(static_cast<uint32_t>(esp_timer_get_time()));
+        if(delta)recordEncoder(static_cast<uint32_t>(esp_timer_get_time()),4,delta);
         if(enabled && delta) { UiEvent event; event.turn=delta; xQueueSend(uiEvents,&event,0); }
         const Push push=button.sample(gpio_get_level(GPIO_NUM_12)==0,esp_timer_get_time()/1000,enabled);
         if(push!=Push::none) { UiEvent event; event.push=push; xQueueSend(uiEvents,&event,0); }
@@ -200,7 +213,8 @@ void startMenu() {
     if(gpio_config(&input)!=ESP_OK)return;
     encoderEvents=xQueueCreate(64,sizeof(EncoderEdge));
     uiEvents=xQueueCreate(32,sizeof(UiEvent));
-    if(!encoderEvents || !uiEvents)return;
+    encoderTrace=xQueueCreate(512,sizeof(EncoderTrace));
+    if(!encoderEvents || !uiEvents || !encoderTrace)return;
     encoder.begin((gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11),
         static_cast<uint32_t>(esp_timer_get_time()));
     const esp_err_t installed=gpio_install_isr_service(0);
@@ -210,8 +224,21 @@ void startMenu() {
     }
     xTaskCreate(inputTask,"encoder",3072,nullptr,4,nullptr);
 }
+void traceEncoder() {
+    if (!controller || !encoderTrace) return;
+    traceDropped=0; edgeDropped=0;
+    traceUntil=esp_timer_get_time()+30000000;
+    ESP_LOGI("encoder","TRACE_BEGIN duration=30s ab=%d push=%d",(gpio_get_level(GPIO_NUM_10)<<1)|gpio_get_level(GPIO_NUM_11),gpio_get_level(GPIO_NUM_12));
+}
 void serviceMenu() {
     if(!controller || !uiEvents)return;
+    EncoderTrace record;
+    for(unsigned count=0;count<64 && xQueueReceive(encoderTrace,&record,0)==pdTRUE;++count)
+        ESP_LOGI("encoder","TRACE us=%lu ab=%u move=%d",static_cast<unsigned long>(record.micros),record.state,record.movement);
+    if(traceUntil.load() && esp_timer_get_time()>=traceUntil.load()) {
+        traceUntil=0;
+        ESP_LOGI("encoder","TRACE_END dropped=%u edges_dropped=%u",traceDropped.load(),edgeDropped.load());
+    }
     UiEvent event;
     while(xQueueReceive(uiEvents,&event,0)==pdTRUE) {
         if(updateScreenActive())continue;

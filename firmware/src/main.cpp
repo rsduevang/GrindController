@@ -237,6 +237,7 @@ bool saveAccessPoint(cJSON* root) {
 
 void processLine() {
     if (std::strcmp(serialLine, "status") == 0) { report(); return; }
+    if (std::strcmp(serialLine, "encoder") == 0) { traceEncoder(); return; }
     if (std::strcmp(serialLine, "owner") == 0) { ownerCredentials(); return; }
     if (!operating || esp_timer_get_time() >= provisionUntil) {
         ESP_LOGW(tag, "Physical provisioning window required");

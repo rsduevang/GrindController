@@ -6,6 +6,7 @@ enum class UiView { text, qrNormal, qrSetup, accessNormal, accessSetup, hotspot,
 struct UiFrame { UiView view = UiView::text; char lines[5][96]{}; };
 void startMenu();
 void serviceMenu();
+void traceEncoder();
 void menuFrame(UiFrame& frame);
 bool uiAllowsUpdate();
 const char* menuScreenName();
