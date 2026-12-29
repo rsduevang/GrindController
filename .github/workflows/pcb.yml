@@ -1,9 +1,6 @@
 name: PCB design checks
 on:
   workflow_dispatch:
-  push:
-    branches: ['feature/battery-dock']
-    paths: ['hardware/rocky-sd/pcb/**', '.github/workflows/pcb.yml']
   pull_request:
     paths: ['hardware/rocky-sd/pcb/**', '.github/workflows/pcb.yml']
 permissions:
@@ -16,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install KiCad on the cloud runner
         run: |
-          sudo add-apt-repository --yes ppa:kicad/kicad-9.0
+          sudo add-apt-repository --yes ppa:kicad/kicad-9.0-releases
           sudo apt-get update -qq
           sudo apt-get install --no-install-recommends --yes kicad python3-numpy python3-matplotlib
           kicad-cli version
