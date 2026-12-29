@@ -1,0 +1,29 @@
+name: PCB design checks
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/battery-dock']
+    paths: ['hardware/rocky-sd/pcb/**', '.github/workflows/pcb.yml']
+  pull_request:
+    paths: ['hardware/rocky-sd/pcb/**', '.github/workflows/pcb.yml']
+permissions:
+  contents: read
+jobs:
+  pcb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install KiCad on the cloud runner
+        run: |
+          sudo add-apt-repository --yes ppa:kicad/kicad-9.0
+          sudo apt-get update -qq
+          sudo apt-get install --no-install-recommends --yes kicad python3-numpy python3-matplotlib
+          kicad-cli version
+      - name: Generate and check design files
+        run: python3 hardware/rocky-sd/pcb/tools/build.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pcb-design-review
+          path: hardware/rocky-sd/pcb/generated/
