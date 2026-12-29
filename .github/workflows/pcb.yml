@@ -15,10 +15,10 @@ jobs:
         run: |
           sudo add-apt-repository --yes ppa:kicad/kicad-9.0-releases
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends --yes kicad python3-numpy python3-matplotlib
+          sudo apt-get install --no-install-recommends --yes kicad kicad-footprints kicad-symbols python3-numpy python3-matplotlib
           kicad-cli version
       - name: Generate and check design files
-        run: python3 hardware/rocky-sd/pcb/tools/build.py
+        run: python3 hardware/rocky-sd/pcb/tools/generate.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
