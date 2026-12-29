@@ -2,7 +2,7 @@
 // +Y points to grinder. Set part, render F6, export STL.
 // Only assembly includes dummy sensors, screen and knob.
 part="assembly"; // [assembly,coffee_base,water_base,coffee_plate,water_plate,console,cover,dock,spacer,usb_check,water_open]
-water_side=1; // [1:Right,-1:Left]
+water_side=-1; // [1:Right,-1:Left]
 coffee=120;
 water=150;
 pod=68;

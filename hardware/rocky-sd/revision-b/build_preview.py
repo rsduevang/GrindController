@@ -11,6 +11,7 @@ import manifold3d as md
 import trimesh
 import matplotlib
 matplotlib.use('Agg')
+matplotlib.rcParams['svg.hashsalt']='grindcontroller-revision-b'
 import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, Rectangle, Circle
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
@@ -106,12 +107,12 @@ def layout_preview():
     rect(139,-43,51,30.8,'Flat LiPo\n750 mAh candidate','#f2d191')
     rect(139,48,16.5,28,'USB-C\ncharger','#b2dcc6',8)
     rect(187,-21,29,27,'Power\nstage','#b2dcc6',8)
-    rect(-63,-94,6,20,'','#e9a1a0'); ax.text(-71,-94,'Rocker',ha='right',va='center',fontsize=9)
-    rect(217,-43,6,20,'','#e9a1a0'); ax.text(225,-43,'Rocker',ha='left',va='center',fontsize=9)
+    rect(-63,-94,6,20,'','#e9a1a0'); ax.text(-71,-94,'Rocker',ha='left',va='center',fontsize=9)
+    rect(217,-43,6,20,'','#e9a1a0'); ax.text(225,-43,'Rocker',ha='right',va='center',fontsize=9)
     for y in [-35,35]:
         for x in [59.5,64.5]: ax.add_patch(Circle((x,y),2.5,color='#cc718e'))
     rect(62,20,6,10,'','#cc718e')
-    ax.annotate('Fixed-frame dock\n5 V / GND + alignment magnets',xy=(62,20),xytext=(90,-99),fontsize=9,arrowprops={'arrowstyle':'->','color':'#6d4659'},ha='left')
+    ax.annotate('Fixed-frame dock\n5 V / GND + alignment magnets',xy=(62,20),xytext=(90,-99),fontsize=9,arrowprops={'arrowstyle':'->','color':'#6d4659'},ha='right')
     ax.add_patch(Rectangle((-45,60),90,10,fill=False,edgecolor='#dc7445',linestyle='--',linewidth=1.5))
     ax.text(0,77,'Existing-hole attachment zone\ngeometry still to recover',ha='center',fontsize=9,color='#9c4a24')
     ax.text(139,88,'GC-C3 • water scale',ha='center',fontsize=12,fontweight='bold')
@@ -120,9 +121,12 @@ def layout_preview():
         ax.annotate('',xy=(a,y),xytext=(b,y),arrowprops={'arrowstyle':'<->','lw':0.8})
         ax.text((a+b)/2,y+2,label,ha='center',fontsize=9)
     dim(-60,60,101,'120 mm'); dim(64,214,101,'150 mm')
-    ax.set(xlim=(-103,269),ylim=(-154,115)); ax.axis('off')
+    ax.set(xlim=(-103,269),ylim=(-154,115))
+    # Mirror the component study to put water LEFT as requested. Text stays
+    # readable; layout.scad mirrors the actual 3D geometry in the same way.
+    ax.invert_xaxis(); ax.axis('off')
     fig.text(0.06,0.95,'Low-profile battery scales • proposed layout',fontsize=23,fontweight='bold',color='#182d40')
-    fig.text(0.06,0.915,'Top view, covers removed • mm • revision B space study',fontsize=12,color='#536474')
+    fig.text(0.06,0.915,'Water LEFT of coffee • top view, covers removed • mm • revision B space study',fontsize=12,color='#536474')
     notes = [
       ('POWER','Both scales charge/run from USB-C.\nCoffee exports dock 5 V only with USB.\nRocker OFF leaves charging available.'),
       ('PCB DIRECTION','Two removable-ESP carrier PCBs.\nKiCad → JLCPCB prototype manufacture.\nPower-stage circuit is not yet validated.'),
@@ -136,7 +140,10 @@ def layout_preview():
     fig.text(0.06,0.11,'HEIGHT STUDY',fontsize=11,fontweight='bold',color='#24455e')
     fig.text(0.06,0.077,'Existing envelope: 24.7 mm plus feet. Flat pack: 5.5 mm. Socketed ESP stack, wiring and moving-plate clearance still require measurement.',fontsize=10,color='#465a6b')
     fig.text(0.06,0.035,'LAYOUT REVIEW ONLY • Button fit pieces are printable; the revised full housings and grinder mount are not released for printing.',fontsize=10,fontweight='bold',color='#9c4a24')
-    fig.savefig(HERE/'layout-preview.png',dpi=160); fig.savefig(HERE/'layout-preview.svg'); plt.close(fig)
+    fig.savefig(HERE/'layout-preview.png',dpi=160)
+    svg=HERE/'layout-preview.svg'
+    fig.savefig(svg,metadata={'Date':None}); plt.close(fig)
+    svg.write_text('\n'.join(line.rstrip() for line in svg.read_text(encoding='utf-8').splitlines())+'\n',encoding='utf-8')
 
 def main():
     BUTTONS.mkdir(parents=True,exist_ok=True)

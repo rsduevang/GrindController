@@ -1,6 +1,6 @@
 # Rocky SD · dual scale fit prototype
 
-**New revision in progress:** [battery-scale layout preview](revision-b/), [printable BACK/CONFIRM button test kit](interface/buttons/), [USB-C power and candidate parts](power/), [direct existing-hole mount](mounting/) and [JLCPCB carrier plan](pcb/). The owner has rejected the old slide-over attachment after test printing. The full-housing STL kit below is the historical prototype and does not include these new features.
+**New revision in progress — water scale on the LEFT:** [battery-scale layout preview](revision-b/), [printable BACK/CONFIRM button test kit](interface/buttons/), [USB-C power and candidate parts](power/), [direct existing-hole mount](mounting/) and [JLCPCB carrier plan](pcb/). The owner has rejected the old slide-over attachment after test printing. The full-housing STL kit and illustrations below are historical prototypes with the previous orientation and do not include these new features.
 
 **Unverified dimensions. Print the dock test piece first once measured.** The default dock has no pins. Do not drill the grinder. The parts are a space and fit study, not a finished electrical enclosure.
 
@@ -8,7 +8,7 @@
 
 ## Preferred layout
 
-Use the split assembly as shown, with coffee on the left and water on the right. Keep water_side = 1. See the [wireless schematic](wiring/) for the two independently USB-powered modules. The single-piece Duo is an alternate prototype.
+Use the split assembly with **water on the left and coffee on the right**, as shown in the [revision B preview](revision-b/). `Rocky.scad` defaults to `water_side = -1`; its old exported STLs and pictures have not been regenerated into the new battery housings. See the [power plan](power/) for charging and the [wireless schematic](wiring/) for data. The single-piece Duo is a historical alternate prototype.
 
 ## Inside both enclosures
 

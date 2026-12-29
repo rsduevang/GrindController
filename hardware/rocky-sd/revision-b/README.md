@@ -1,5 +1,7 @@
 # Revision B layout study
 
+**Orientation: water scale LEFT of the coffee scale when viewed from the front.** The CAD study mirrors the component and fixed-frame dock arrangement accordingly. Old illustrations below the main enclosure README show the previous orientation.
+
 ![Battery-scale layout](layout-preview.png)
 
 [Full-size PNG](layout-preview.png) · [Vector SVG](layout-preview.svg) · [3D OpenSCAD envelope model](layout.scad) · [Printable button test kit](../interface/buttons/)

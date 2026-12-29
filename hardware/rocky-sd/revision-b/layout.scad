@@ -1,6 +1,9 @@
 // REVISION B SPACE STUDY ONLY. No printable housing/mount/PCB geometry.
 // mm; +Y toward grinder. Covers removed. Match build_preview.py top view.
 $fn=40;
+// Whole study mirrored: water LEFT of coffee, with dock on facing walls.
+mirror([1,0,0]) study();
+module study(){
 module box_at(x,y,w,d,h,z=3){translate([x-w/2,y-d/2,z])cube([w,d,h]);}
 module floor_box(x,y,w,d){
  color([0.78,0.84,0.89]) box_at(x,y,w,d,3,0);
@@ -30,3 +33,4 @@ color("palevioletred"){
 }
 // Rear attachment zone. No pins/holes invented.
 color([1,0.4,0.1,0.4])box_at(0,65,90,10,12);
+}
