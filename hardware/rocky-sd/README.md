@@ -1,5 +1,7 @@
 # Rocky SD · dual scale fit prototype
 
+**New revision in progress:** [battery-scale layout preview](revision-b/), [printable BACK/CONFIRM button test kit](interface/buttons/), [USB-C power and candidate parts](power/), [direct existing-hole mount](mounting/) and [JLCPCB carrier plan](pcb/). The owner has rejected the old slide-over attachment after test printing. The full-housing STL kit below is the historical prototype and does not include these new features.
+
 **Unverified dimensions. Print the dock test piece first once measured.** The default dock has no pins. Do not drill the grinder. The parts are a space and fit study, not a finished electrical enclosure.
 
 [![Split assembly with the coffee scale and controls on the left and the independent water scale on the right](Rocky.jpg)](Rocky.jpg)
