@@ -15,7 +15,7 @@ jobs:
         run: |
           sudo add-apt-repository --yes ppa:kicad/kicad-9.0-releases
           sudo apt-get update -qq
-          sudo apt-get install --no-install-recommends --yes kicad kicad-footprints kicad-symbols python3-numpy python3-matplotlib
+          sudo apt-get install --no-install-recommends --yes kicad kicad-footprints kicad-symbols python3-numpy python3-matplotlib python3-cairosvg
           kicad-cli version
       - name: Inspect exact component library footprints
         run: python3 hardware/rocky-sd/pcb/tools/library_probe.py

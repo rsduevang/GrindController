@@ -2,7 +2,7 @@ from pathlib import Path
 import json,re
 out=Path(__file__).resolve().parents[1]/'generated'
 out.mkdir(exist_ok=True)
-names=['LM66200','LM66100','TUSB320','TPS22918','TLV3012','AP2112','SN74LVC1G02','TP4056']
+names=['LM66200','LM66100','TUSB320','TPS22918','TLV3012','AP2112','SN74LVC1G02','TP4056','BQ24074','TLV6700']
 matches={}
 for f in Path('/usr/share/kicad/symbols').glob('*.kicad_sym'):
  text=f.read_text()

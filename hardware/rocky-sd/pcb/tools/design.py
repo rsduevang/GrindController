@@ -20,7 +20,7 @@ FPUSB='Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12'
 
 def ident(text): return str(uuid5(NAMESPACE_URL,'grindcontroller-pcb-review/'+text))
 
-def circuit(board):
+def base_circuit(board):
     coffee=board=='gc-s3'
     parts=[]
     def add(ref,value,footprint,pins,xy,mpn='',group='power',assembly='SMT',names=None,notes=''):
@@ -112,6 +112,10 @@ def circuit(board):
     return {'board':board,'revision':'A0 REVIEW ONLY','size_mm':[96,50] if coffee else [70,50],
             'thickness_mm':1.6,'layers':2,'copper_oz':1,'parts':parts,
             'release_blockers':['Actual ESP pinout and socket dimensions','USB-C advertised current and shared source budget','Battery current/protection and NTC validation','Thermal, UVLO recovery and radio peaks','Mechanical fit and RF clearance','Placement overlaps, routing and independent ERC/DRC review','Exact manufacturer/footprint and JLC/LCSC matches']}
+
+def circuit(board):
+    from bq_power import revise
+    return revise(base_circuit(board))
 
 def q(value):return json.dumps(str(value))
 
