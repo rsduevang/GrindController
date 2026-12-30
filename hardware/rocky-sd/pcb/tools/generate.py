@@ -100,7 +100,7 @@ def main():
         connected={key:value for key,value in actual.items() if key not in no_connects}
         assert connected==expected,('Pin-map mismatch',set(connected.items())^set(expected.items()))
         preview=folder/'preview';preview.mkdir(exist_ok=True)
-        assert run(['kicad-cli','pcb','export','svg','-l','F.Cu,F.Silkscreen,Edge.Cuts','--mode-single','--page-size-mode','2','-o',str(preview)+'/',str(pcb)]).returncode==0
+        assert run(['kicad-cli','pcb','export','svg','-l','F.Cu,F.Silkscreen,Edge.Cuts','--mode-single','--page-size-mode','2','-o',str(preview/(name+'-placement.svg')),str(pcb)]).returncode==0
         assert run(['kicad-cli','sch','export','svg','-o',str(preview)+'/',str(sch)]).returncode==0
         assert run(['kicad-cli','pcb','drc','--format','json','-o',str(folder/'drc-OPEN.json'),str(pcb)]).returncode==0
         findings=json.loads((folder/'drc-OPEN.json').read_text())
