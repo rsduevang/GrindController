@@ -6,13 +6,17 @@ from design import circuit,schematic
 OUT=Path(__file__).resolve().parents[1]/'generated'
 
 def pt(x,y):return k.VECTOR2I(k.FromMM(x),k.FromMM(y))
+def layers(*ids):
+    result=k.LSET()
+    for layer in ids:result.AddLayer(layer)
+    return result
 def line(board,a,b,layer=k.F_SilkS,width=.15):
     s=k.PCB_SHAPE();s.SetShape(k.SHAPE_T_SEGMENT);s.SetStart(pt(*a));s.SetEnd(pt(*b));s.SetWidth(k.FromMM(width));s.SetLayer(layer);board.Add(s)
 def pad(fp,num,x,y,smd=False,size=(1.7,1.7)):
     p=k.PAD(fp);p.SetNumber(str(num));p.SetPosition(pt(x,y));p.SetSize(pt(*size))
     p.SetShape(k.PAD_SHAPE_RECT if smd else k.PAD_SHAPE_CIRCLE)
     p.SetAttribute(k.PAD_ATTRIB_SMD if smd else k.PAD_ATTRIB_PTH)
-    p.SetLayerSet(k.LSET([k.F_Cu,k.F_Paste,k.F_Mask]) if smd else k.LSET([k.F_Cu,k.B_Cu,k.F_Mask,k.B_Mask]))
+    p.SetLayerSet(layers(k.F_Cu,k.F_Paste,k.F_Mask) if smd else layers(k.F_Cu,k.B_Cu,k.F_Mask,k.B_Mask))
     if not smd:p.SetDrillSize(pt(1,1))
     fp.Add(p)
 def custom(name):
@@ -55,7 +59,7 @@ def board(d,path):
     for text,x,y in [(d['board'].upper()+' A0 REVIEW',w/2,1.5),('UNROUTED - DO NOT ORDER',w/2,h-7)]:
         t=k.PCB_TEXT(b);t.SetText(text);t.SetPosition(pt(x,y));t.SetTextSize(pt(.8,.8));t.SetTextThickness(k.FromMM(.15));t.SetLayer(k.F_SilkS);b.Add(t)
     x=93.5 if d['board']=='gc-s3' else 60
-    z=k.ZONE(b);z.SetIsRuleArea(True);z.SetLayerSet(k.LSET([k.F_Cu,k.B_Cu]))
+    z=k.ZONE(b);z.SetIsRuleArea(True);z.SetLayerSet(layers(k.F_Cu,k.B_Cu))
     z.SetDoNotAllowCopperPour(True);z.SetDoNotAllowTracks(True);z.SetDoNotAllowVias(True)
     outline=z.Outline();outline.NewOutline()
     for px,py in [(x,0),(w,0),(w,34),(x,34)]:outline.Append(k.FromMM(px),k.FromMM(py))
