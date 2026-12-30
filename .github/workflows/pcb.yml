@@ -19,6 +19,8 @@ jobs:
           kicad-cli version
       - name: Inspect exact component library footprints
         run: python3 hardware/rocky-sd/pcb/tools/library_probe.py
+      - name: Check circuit models and source constraints
+        run: python3 hardware/rocky-sd/pcb/tools/power_checks.py
       - name: Generate and check design files
         run: python3 hardware/rocky-sd/pcb/tools/generate.py
       - uses: actions/upload-artifact@v4
