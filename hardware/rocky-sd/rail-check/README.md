@@ -1,5 +1,7 @@
 # Rocky SD · PETG rail check
 
+**Historical reference:** the owner test-printed the old pieces and rejected the slide-over style. Do not print another rail as the preferred mount. See the [direct existing-hole replacement](../mounting/) and [revision B layout](../revision-b/). Measurements below are retained as source evidence.
+
 This is a small **fit gauge**, not a mount. It checks whether the existing removable tray can accept a slide-on rail. The split design still has the coffee scale on the left and the independent water scale on the right. The direct-to-grinder adapter still needs actual socket measurements.
 
 ![Measured plan and cross-section](dimensions.svg)

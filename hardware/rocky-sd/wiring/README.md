@@ -1,5 +1,7 @@
 # Rocky SD · wireless split wiring
 
+**Battery revision:** see the [new power architecture](../power/). Future docking adds isolated, protected **5 V / GND power contacts**, powered only by upstream coffee USB. Data remains wireless. The independently USB-powered wiring below describes the earlier prototype. The extra OLED BACK/CONFIRM inputs are reserved in the [interface plan](../interface/) and are not yet wired or enabled in firmware.
+
 [01 · Scale wiring](scales.svg)  |  [02 · Relay and original switch](grinder.svg)  |  [Split enclosure](../)
 
 Proposed connections for the ESP32-S3 N16R8 and ESP32-C3 Super Mini Plus. Verify the actual board labels and electrical ratings before powering up. This pin assignment is for the planned firmware. The current language module does not configure any GPIO.

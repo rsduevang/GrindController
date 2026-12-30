@@ -14,6 +14,8 @@ The S3 serves its current public certificate only. The profile contains no passw
 
 ## Split enclosure and wiring
 
+**New battery-scale revision:** [layout preview](hardware/rocky-sd/revision-b/) · [BACK/CONFIRM button test-print kit](hardware/rocky-sd/interface/buttons/) · [parts and USB-C power plan](hardware/rocky-sd/power/) · [JLCPCB carrier boards](hardware/rocky-sd/pcb/). The full housing and direct existing-hole grinder mount remain under development; the older STL kit below does not include them.
+
 ![Coffee scale on the left and separate water scale on the right](hardware/rocky-sd/Rocky.jpg)
 
 [Split PETG enclosure](hardware/rocky-sd/) · [Wiring diagrams and pin map](hardware/rocky-sd/wiring/) · [Scale electronics](hardware/rocky-sd/wiring/scales.svg) · [Grinder interface concept](hardware/rocky-sd/wiring/grinder.svg)

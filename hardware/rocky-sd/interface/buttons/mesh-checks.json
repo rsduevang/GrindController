@@ -1,0 +1,90 @@
+[
+  {
+    "file": "back-stem-2mm.stl",
+    "dimensions_mm": [
+      9.5,
+      7.5,
+      6.0
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 223.581
+  },
+  {
+    "file": "back-stem-4mm.stl",
+    "dimensions_mm": [
+      9.5,
+      7.5,
+      8.0
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 241.303
+  },
+  {
+    "file": "back-stem-6mm.stl",
+    "dimensions_mm": [
+      9.5,
+      7.5,
+      10.0
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 259.025
+  },
+  {
+    "file": "confirm-stem-2mm.stl",
+    "dimensions_mm": [
+      9.5,
+      7.5,
+      6.0
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 224.421
+  },
+  {
+    "file": "confirm-stem-4mm.stl",
+    "dimensions_mm": [
+      9.5,
+      7.5,
+      8.0
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 242.143
+  },
+  {
+    "file": "confirm-stem-6mm.stl",
+    "dimensions_mm": [
+      9.5,
+      7.5,
+      10.0
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 259.865
+  },
+  {
+    "file": "lid-clearance-gauge.stl",
+    "dimensions_mm": [
+      44.0,
+      14.0,
+      2.4
+    ],
+    "solid_count": 1,
+    "watertight": true,
+    "volume_mm3": 1087.909
+  },
+  {
+    "file": "button-test-set.stl",
+    "dimensions_mm": [
+      44.0,
+      39.75,
+      10.0
+    ],
+    "solid_count": 7,
+    "watertight": true,
+    "volume_mm3": 2538.247
+  }
+]
