@@ -52,7 +52,7 @@ def circuit(board):
     r('R5','590k 1%','TEMP','GND',11,33)
     r('R18','1k 1%','TEMP','NTC_PROBE',17,33)
     r('R6','100k','CHG_ENABLE','GND',23,30)
-    add('JP1','CHARGE COMMISSION LINK','Jumper:SolderJumper-2_Open',{1:'INPUT_5V',2:'CHG_ENABLE'},[24,24],assembly='DNP',notes='OPEN by default. Close only after cell, NTC window and source budget are accepted.')
+    add('JP1','CHARGE COMMISSION LINK','Jumper:SolderJumper-2_P1.3mm_Open_Pad1.0x1.5mm',{1:'INPUT_5V',2:'CHG_ENABLE'},[24,24],assembly='DNP',notes='OPEN by default. Close only after cell, NTC window and source budget are accepted.')
     cap('C2','10u 10V X7R','BAT','GND',21,35)
     for ref,net,x in [('TP1','BAT',4),('TP2','INPUT_5V',9),('TP3','GND',14),('TP4','CHG_ACTIVE_N',19),('TP5','CHG_DONE_N',24)]:
         add(ref,net,'TestPoint:TestPoint_Pad_D1.5mm',{1:net},[x,38],assembly='DNP')
@@ -96,12 +96,12 @@ def circuit(board):
         add('Q3','2N7002',SOT23,{1:'GRIND_GATE',2:'GND',3:'SSR_NEG'},[84,39],group='interface',mpn='2N7002',names={'1':'G','2':'S','3':'D'})
         add('R14','1k',R,{1:'GRIND_GPIO',2:'GRIND_GATE'},[84,34],group='interface')
         add('R15','100k',R,{1:'GRIND_GATE',2:'GND'},[89,34],group='interface')
-        add('JP3','SSR DISABLED FOR BENCH','Jumper:SolderJumper-2_Open',{1:'CARRIER_5V',2:'SSR_POS'},[87,43],assembly='DNP',group='interface')
+        add('JP3','SSR DISABLED FOR BENCH','Jumper:SolderJumper-2_P1.3mm_Open_Pad1.0x1.5mm',{1:'CARRIER_5V',2:'SSR_POS'},[87,43],assembly='DNP',group='interface')
         add('J8','FUTURE SSR INPUT + / -','GC:RA_1x02',{1:'SSR_POS',2:'SSR_NEG'},[90,48],group='interface',assembly='hand',notes='Low voltage ONLY. Open JP3; motor interlock review #10 remains separate.')
         add('U5','TPS2553DBVR',SOT6,{1:'USB_FUSED',2:'GND',3:'DOCK_EN',4:'DOCK_FAULT_N',5:'DOCK_ILIM',6:'DOCK_LIMITED'},[23,5],mpn='TPS2553DBVR',names={'1':'IN','2':'GND','3':'EN','4':'FAULT_N','5':'ILIM','6':'OUT'})
         add('R16','59k 1%',R,{1:'DOCK_ILIM',2:'GND'},[28,5])
         add('R17','100k',R,{1:'DOCK_EN',2:'GND'},[29,10])
-        add('JP4','DOCK COMMISSION LINK','Jumper:SolderJumper-2_Open',{1:'USB_FUSED',2:'DOCK_EN'},[33,4],assembly='DNP',notes='Default OFF until USB current budget and dock fault testing pass. 59k sets <=500mA candidate limit; water load + charging must fit.')
+        add('JP4','DOCK COMMISSION LINK','Jumper:SolderJumper-2_P1.3mm_Open_Pad1.0x1.5mm',{1:'USB_FUSED',2:'DOCK_EN'},[33,4],assembly='DNP',notes='Default OFF until USB current budget and dock fault testing pass. 59k sets <=500mA candidate limit; water load + charging must fit.')
         diode('D4','DOCK_LIMITED','DOCK_OUT',4,19)
         add('J2','DOCK OUTPUT 5V / GND','GC:RA_1x02',{1:'DOCK_OUT',2:'GND'},[2,25],assembly='hand')
     else:
