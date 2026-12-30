@@ -20,7 +20,11 @@ def revise(d):
  def mos(ref,gate,drain,xy):add(ref,'AO3400A',SOT,{1:gate,2:'GND',3:drain},xy,'AO3400A',{'1':'G','2':'S','3':'D'})
  def ideal(ref,source,sink,xy):
   add(ref,'LM66100DCKR','Package_TO_SOT_SMD:SOT-363_SC-70-6',{1:source,2:'GND',3:sink,4:None,5:None,6:sink},xy,'LM66100DCKR',{'1':'VIN','2':'GND','3':'CE','4':'NC','5':'ST','6':'VOUT'},'CE tied to VOUT for reverse blocking.',lcsc='C2869734')
+ by['J3']['pins']['1']='PACK_POS'
+ add('F2','1.5A battery fuse - select exact 1206 part','Fuse:Fuse_1206_3216Metric',{1:'PACK_POS',2:'BAT'},[8,40],notes='Protected pouch still required; fuse does not protect a short before the connector.')
  by['J1']['xy']=[93 if coffee else 67,42];by['J1']['rotation']=90
+ by['JP2'].update(value='RUN LINK 0 ohm',footprint=R,mpn='RC0603JR-070RL',assembly='SMT',notes='For onboard USB service, remove the ESP from its sockets. This link is not a user control.')
+ by['JP2']['xy']=[35,3]
  by['J1']['notes']='5 V USB-C power input. Bulk input is suspended unless source advertises 3 A. No USB data here.'
  by['F1'].update(value='3A fuse - select exact 1206 part',mpn='VERIFY_3A_FUSE_CURVE',xy=[27,7])
  by['C3']['xy']=[32,27]
@@ -55,7 +59,7 @@ def revise(d):
  c('C11','1u 10V','CTRL_3V3','GND',[16,15]);c('C12','1u 10V','CTRL_VIN','GND',[19,8])
  c('C13','100n 16V','CTRL_3V3','GND',[5,16]);c('C14','100n 16V','CTRL_3V3','GND',[24,11])
  # Control-only diodes do not carry charging or system current.
- add('D5','BAT54H','Diode_SMD:D_SOD-323',{1:'CTRL_VIN',2:'USB_FUSED'},[17,17],'BAT54H')
+ add('D5','BAT54WS-7-F','Diode_SMD:D_SOD-323',{1:'CTRL_VIN',2:'USB_FUSED'},[17,17],'BAT54WS-7-F')
  if coffee:
   # BQ suspend mode itself disconnects the unqualified USB source.
   for p in parts:
@@ -68,7 +72,7 @@ def revise(d):
   ideal('U7','DOCK_LIMITED','DOCK_OUT',[4,19])
  else:
   ideal('U7','DOCK_RAW','DOCK_SAFE',[4,19])
-  add('D6','BAT54H','Diode_SMD:D_SOD-323',{1:'CTRL_VIN',2:'DOCK_SAFE'},[21,18],'BAT54H')
+  add('D6','BAT54WS-7-F','Diode_SMD:D_SOD-323',{1:'CTRL_VIN',2:'DOCK_SAFE'},[21,18],'BAT54WS-7-F')
   add('U11','LM66200DRLR','GC:LM66200_DRL0008A',{1:'GND',2:'CHARGER_IN',3:'USB_ACCEPTED',4:'GND',5:'GND',6:'DOCK_SAFE',7:'CHARGER_IN',8:None},[28,16],'LM66200DRLR',{'1':'GND','2':'VOUT','3':'VIN1','4':'ON_N','5':'GND','6':'VIN2','7':'VOUT','8':'ST'})
   add('U12','TPS22918DBVR',SOT6,{1:'USB_FUSED',2:'GND',3:'USB_3A_OK',4:'USB_SLEW',5:None,6:'USB_ACCEPTED'},[28,8],'TPS22918DBVR',{'1':'VIN','2':'GND','3':'ON','4':'CT','5':'QOD','6':'VOUT'})
   c('C15','4.7n','USB_SLEW','GND',[23,8])
@@ -102,4 +106,5 @@ def revise(d):
  d.update(parts=parts,revision='A1 BQ24074 REVIEW',socket_options_mm=[22.86,25.4] if coffee else [15.24],
   pin_count_owner_confirmed=True,manufacturing_release=False)
  d['release_blockers']=['Actual ESP pin labels and low-profile socket/mating-pin stack','Qualified protected pouch pack: >=2A discharge and >=0.75A charge rating','Temperature guard bias/fault recovery and full-charge timer qualification','USB source/dock hot-plug, reverse polarity, current and voltage tests','Placement, routing, ERC/DRC and antenna/enclosure fit','Exact remaining parts and JLC/LCSC matches']
- return d
+ from pin_contracts import apply
+ return apply(d)

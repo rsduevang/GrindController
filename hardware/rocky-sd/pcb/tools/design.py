@@ -120,38 +120,42 @@ def circuit(board):
 def q(value):return json.dumps(str(value))
 
 def schematic(d,dest):
-    """Editable KiCad pin-map schematic. Labels are real connected nets.
-
-    Generic review symbols are intentionally passive: ERC is connectivity-only,
-    not a substitute for electrical type/functional review. Export netlist check
-    independently compares every connected pin with the circuit manifest.
-    """
-    rootid=ident(d['board']); syms=[]; instances=[]; wires=[]
+    """Editable typed schematic, on-grid pins, project-local symbol library."""
+    import math
+    rootid=ident(d['board']);syms=[];instances=[];wires=[]
+    columns=9;rows=math.ceil(len(d['parts'])/columns)
+    pitch=min(95,680/max(1,rows-1))
     for i,p in enumerate(d['parts']):
         ref=p['ref'];name='GC_Review:'+ref;uid=ident(d['board']+ref)
-        # 9 columns on an A0 sheet, tall slots accommodate 22-pin sockets.
-        x=30+(i%9)*125;y=45+(i//9)*105
-        n=len(p['pins']);half=(n+1)//2;h=max(12,half*2.54+5)
-        shapes=[f'(rectangle (start -18 {h/2}) (end 18 {-h/2}) (stroke (width 0.254) (type default)) (fill (type background)))']
+        x=25.4+(i%columns)*127;y=50.8+round((i//columns)*pitch/1.27)*1.27
+        n=len(p['pins']);half=(n+1)//2;h=2*max(5.08,half*1.27+2.54)
+        body=f'(rectangle (start -17.78 {h/2}) (end 17.78 {-h/2}) (stroke (width 0.254) (type default)) (fill (type background)))'
+        defs=[]
         for j,(num,net) in enumerate(p['pins'].items()):
-            left=j<half;row=j if left else j-half;px=-23.08 if left else 23.08;py=h/2-3.81-row*2.54
-            pinname=p['names'].get(num,num)
-            shapes.append(f'(pin passive line (at {px} {py} {0 if left else 180}) (length 5.08) (name {q(pinname)} (effects (font (size 1 1)))) (number {q(num)} (effects (font (size 1 1)))))')
-            wx=x+px;wy=y-py
+            left=j<half;row=j if left else j-half;px=-22.86 if left else 22.86;py=half*1.27-row*2.54
+            typ=p.get('pin_types',{}).get(num,'passive')
+            defs.append(f'(pin {typ} line (at {px} {py} {0 if left else 180}) (length 5.08) (name {q(p["names"].get(num,num))} (effects (font (size 1 1)))) (number {q(num)} (effects (font (size 1 1)))))')
+            wx=round(x+px,6);wy=round(y-py,6)
             if net is not None:
-                # Local label directly at pin endpoint. Each label electrically
-                # joins every identically named node on this schematic sheet.
                 wires.append(f'(label {q(net)} (at {wx} {wy} {0 if left else 180}) (effects (font (size 1 1)) (justify {"right" if left else "left"} bottom)) (uuid {ident(uid+num+"label")}))')
-            else:
-                wires.append(f'(no_connect (at {wx} {wy}) (uuid {ident(uid+num+"nc")}))')
-        syms.append(f'(symbol {q(name)} (pin_names (offset 0.508)) (in_bom yes) (on_board yes) (property "Reference" "U" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" {q(p["value"])} (at 0 -3 0) (effects (font (size 1 1)))) (symbol {q(ref+"_0_1")} {shapes[0]}) (symbol {q(ref+"_1_1")} {" ".join(shapes[1:])}))')
+            else:wires.append(f'(no_connect (at {wx} {wy}) (uuid {ident(uid+num+"nc")}))')
+        syms.append(f'(symbol {q(name)} (pin_names (offset 0.508)) (in_bom yes) (on_board yes) (property "Reference" "U" (at 0 0 0) (effects (font (size 1 1)))) (property "Value" {q(p["value"])} (at 0 -3 0) (effects (font (size 1 1)))) (symbol {q(ref+"_0_1")} {body}) (symbol {q(ref+"_1_1")} {" ".join(defs)}))')
         pins=' '.join(f'(pin {q(num)} (uuid {ident(uid+num)}))' for num in p['pins'])
         props=' '.join(f'(property {q(k)} {q(v)} (at {x} {y-h/2-3-j*2.54} 0) (effects (font (size 1 1)){" hide" if k=="Footprint" else ""}))' for j,(k,v) in enumerate([('Reference',ref),('Value',p['value']),('Footprint',p['footprint'])]))
         instances.append(f'(symbol (lib_id {q(name)}) (at {x} {y} 0) (unit 1) (in_bom yes) (on_board yes) (dnp no) (uuid {uid}) {props} {pins} (instances (project {q(d["board"])} (path "/{rootid}" (reference {q(ref)}) (unit 1)))))')
+    flag='(symbol "GC_Review:SupplyFlag" (power) (pin_numbers hide) (pin_names (offset 0) hide) (in_bom no) (on_board no) (property "Reference" "#FLG" (at 0 0 0) (effects (font (size 1 1)) hide)) (property "Value" "PWR_FLAG" (at 0 2.54 0) (effects (font (size 1 1)))) (symbol "SupplyFlag_0_1" (polyline (pts (xy 0 0) (xy 0 2.54) (xy -1.27 1.27) (xy 0 0) (xy 1.27 1.27) (xy 0 2.54)) (stroke (width 0) (type default)) (fill (type none)))) (symbol "SupplyFlag_1_1" (pin power_out line (at 0 0 90) (length 0) (name "pwr" (effects (font (size 1 1)))) (number "1" (effects (font (size 1 1)))))))'
+    syms.append(flag)
+    for i,net in enumerate(d.get('power_flags',[])):
+        x=50.8+i*76.2;y=779.78;uid=ident(d['board']+'flag'+net);ref='#FLG'+str(i+1)
+        wires.append(f'(label {q(net)} (at {x} {y} 0) (effects (font (size 1 1)) (justify left bottom)) (uuid {ident(uid+"label")}))')
+        instances.append(f'(symbol (lib_id "GC_Review:SupplyFlag") (at {x} {y} 0) (unit 1) (in_bom no) (on_board no) (dnp no) (uuid {uid}) (property "Reference" {q(ref)} (at {x} {y} 0) (effects (font (size 1 1)) hide)) (property "Value" "PWR_FLAG" (at {x} {y+3.81} 0) (effects (font (size 1 1)))) (pin "1" (uuid {ident(uid+"pin")})) (instances (project {q(d["board"])} (path "/{rootid}" (reference {q(ref)}) (unit 1)))))')
     text='\n'.join([f'(kicad_sch (version 20250114) (generator "grindcontroller_review") (uuid {rootid}) (paper "A0")',
-        '(title_block (title "'+d['board']+' — circuit pin-map review, NOT FOR MANUFACTURE") (rev "A0") (comment 1 "Generic passive review symbols: ERC does not validate electrical types"))',
+        '(title_block (title "'+d['board']+' - prototype circuit review") (rev "A1") (comment 1 "Typed pins; explicit power flags; hardware qualification pending"))',
         '(lib_symbols '+'\n'.join(syms)+')',*wires,*instances,')'])
     dest.write_text(text,encoding='utf-8')
+    local=[s.replace('GC_Review:','',1) for s in syms]
+    (dest.parent/'GC_Review.kicad_sym').write_text('(kicad_symbol_lib (version 20241209) (generator "kicad_symbol_editor") '+'\n'.join(local)+')\n',encoding='utf-8')
+    (dest.parent/'sym-lib-table').write_text('(sym_lib_table (version 7) (lib (name "GC_Review") (type "KiCad") (uri "${KIPRJMOD}/GC_Review.kicad_sym") (options "") (descr "Project circuit symbols")))\n',encoding='utf-8')
 
 if __name__=='__main__':
     out=ROOT/'generated';out.mkdir(exist_ok=True)

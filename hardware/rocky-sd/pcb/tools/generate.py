@@ -121,6 +121,7 @@ def main():
         for net in ET.parse(nf).findall('.//nets/net'):
             for node in net.findall('node'):actual[(node.attrib['ref'],node.attrib['pin'])]=net.attrib['name'].removeprefix('/')
         expected={(p['ref'],pin):net for p in d['parts'] for pin,net in p['pins'].items() if net is not None}
+        actual={key:value for key,value in actual.items() if not key[0].startswith('#FLG')}
         no_connects={(p['ref'],pin) for p in d['parts'] for pin,net in p['pins'].items() if net is None}
         assert set(actual)==set(expected)|no_connects,'Missing or unexpected schematic pins'
         assert all(actual[key].startswith('unconnected-') for key in no_connects),'A no-connect pin was wired'
@@ -131,8 +132,11 @@ def main():
         cairosvg.svg2png(url=str(preview/(name+'-placement.svg')),write_to=str(preview/(name+'-placement.png')),output_width=1600)
         assert run(['kicad-cli','sch','export','svg','-o',str(preview)+'/',str(sch)]).returncode==0
         assert run(['kicad-cli','pcb','drc','--format','json','-o',str(folder/'drc-OPEN.json'),str(pcb)]).returncode==0
+        assert run(['kicad-cli','sch','erc','--format','json','-o',str(folder/'erc-OPEN.json'),str(sch)]).returncode==0
+        erc=json.loads((folder/'erc-OPEN.json').read_text())
+        erc_count=sum(len(sheet.get('violations',[])) for sheet in erc.get('sheets',[]))
         findings=json.loads((folder/'drc-OPEN.json').read_text())
-        s={'board':name,'kicad_version':k.GetBuildVersion(),'connected_pins_checked':len(expected),'schematic_netlist_matches_manifest':True,'native_board_roundtrip':True,'tracks_routed':0,'unconnected_items':len(findings.get('unconnected_items',[])),'violations':len(findings.get('violations',[])),'manufacturing_release':False}
+        s={'board':name,'kicad_version':k.GetBuildVersion(),'connected_pins_checked':len(expected),'schematic_netlist_matches_manifest':True,'native_board_roundtrip':True,'tracks_routed':0,'unconnected_items':len(findings.get('unconnected_items',[])),'violations':len(findings.get('violations',[])),'erc_violations':erc_count,'manufacturing_release':False}
         summaries.append(s);print(json.dumps(s))
     (OUT/'checks.json').write_text(json.dumps(summaries,indent=2)+'\n')
 if __name__=='__main__':main()
