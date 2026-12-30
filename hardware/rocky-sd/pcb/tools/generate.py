@@ -33,6 +33,13 @@ def custom(name):
     elif name=='L_4x4_REVIEW':
         for num,x in [(1,-1.7),(2,1.7)]:pad(fp,num,x,0,True,(1.6,3.8))
     else:raise ValueError(name)
+    if 'ROW' in name:
+        length=(21 if name.startswith('S3') else 7)*2.54
+        y0=-4.04 if name=='S3_ROW_R' else -1.5
+        corners=[(-1.5,y0),(length+1.5,y0),(length+1.5,1.5),(-1.5,1.5)]
+        for i in range(4):
+            a,z=corners[i],corners[(i+1)%4]
+            item=k.PCB_SHAPE(fp);item.SetShape(k.SHAPE_T_SEGMENT);item.SetStart(pt(*a));item.SetEnd(pt(*z));item.SetWidth(k.FromMM(.05));item.SetLayer(k.F_CrtYd);fp.Add(item)
     return fp
 def load(p):
     lib,name=p['footprint'].split(':')
@@ -62,7 +69,8 @@ def board(d,path):
         if p['footprint'].startswith('GC:'):
             lib=OUT/'GC.pretty';lib.mkdir(exist_ok=True)
             save=fp.Duplicate();save.SetPosition(pt(0,0));save.SetOrientationDegrees(0);save.SetReference('REF**')
-            assert k.FootprintSave(str(lib),save),'Could not save project footprint'
+            k.FootprintSave(str(lib),save)
+            assert (lib/(p['footprint'].split(':')[1]+'.kicad_mod')).exists(),'Could not save project footprint'
         fp.Reference().SetTextSize(pt(1,1));fp.Reference().SetTextThickness(k.FromMM(.12));fp.Value().SetVisible(False);fp.Reference().SetVisible(False)
         connected=set()
         for pp in fp.Pads():

@@ -79,7 +79,7 @@ def revise(d):
  r('R27','237k 1%','NTC_TS','TEMP_COLD',[10,34]);r('R28','100k 1%','TEMP_COLD','GND',[16,34])
  r('R29','47k','CTRL_3V3','TEMP_OK',[22,33])
  add('JP1','CHARGE COMMISSION LINK',JUMP,{1:'TEMP_OK',2:'CHARGE_GATE'},[25,36],assembly='DNP',notes='Open until selected pack and NTC guard are qualified.')
- mos('Q4','CHARGE_GATE','CE_N',[29,30]);r('R30','100k','CHARGE_GATE','GND',[29,34])
+ mos('Q4','CHARGE_GATE','CE_N',[25,30]);r('R30','100k','CHARGE_GATE','GND',[29,34])
  c('C20','100n 16V','CTRL_3V3','GND',[4,21]);c('C21','10n','NTC_TS','GND',[17,31])
  c('C22','1n','TEMP_HOT','GND',[7,33]);c('C23','1n','TEMP_COLD','GND',[13,33])
  # Switched converter supply and hysteretic low-cell inhibit.
