@@ -94,7 +94,11 @@ def main():
         for net in ET.parse(nf).findall('.//nets/net'):
             for node in net.findall('node'):actual[(node.attrib['ref'],node.attrib['pin'])]=net.attrib['name'].removeprefix('/')
         expected={(p['ref'],pin):net for p in d['parts'] for pin,net in p['pins'].items() if net is not None}
-        assert actual==expected,('Pin-map mismatch',set(actual.items())^set(expected.items()))
+        no_connects={(p['ref'],pin) for p in d['parts'] for pin,net in p['pins'].items() if net is None}
+        assert set(actual)==set(expected)|no_connects,'Missing or unexpected schematic pins'
+        assert all(actual[key].startswith('unconnected-') for key in no_connects),'A no-connect pin was wired'
+        connected={key:value for key,value in actual.items() if key not in no_connects}
+        assert connected==expected,('Pin-map mismatch',set(connected.items())^set(expected.items()))
         preview=folder/'preview';preview.mkdir(exist_ok=True)
         assert run(['kicad-cli','pcb','export','svg','-l','F.Cu,F.Silkscreen,Edge.Cuts','--mode-single','--page-size-mode','2','-o',str(preview)+'/',str(pcb)]).returncode==0
         assert run(['kicad-cli','sch','export','svg','-o',str(preview)+'/',str(sch)]).returncode==0
